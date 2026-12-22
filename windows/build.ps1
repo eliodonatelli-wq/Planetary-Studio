@@ -1,7 +1,7 @@
 $ErrorActionPreference = 'Stop'
 New-Item -ItemType Directory -Force package | Out-Null
 $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-$compiler = "call `"$vs\Common7\Tools\VsDevCmd.bat`" -arch=x64 && cl /nologo /EHsc /std:c++20 /utf-8 /O2 /MT /DNOMINMAX /D_USE_MATH_DEFINES /Iinclude /Irelease_rc_build9 /Iwindows\compat"
+$compiler = "call `"$vs\Common7\Tools\VsDevCmd.bat`" -arch=x64 && cl /nologo /EHsc /std:c++20 /utf-8 /O2 /MT /D_WIN32_WINNT=0x0A00 /DNOMINMAX /D_USE_MATH_DEFINES /Iinclude /Irelease_rc_build9 /Iwindows\compat"
 cmd /c "$compiler /LD windows\engine.cpp src\ser_reader.cpp /Fe:package\Engine.dll /link mfplat.lib mfreadwrite.lib mfuuid.lib /IMPLIB:Engine.lib"
 if ($LASTEXITCODE) {throw 'Engine'}
 cmd /c "$compiler windows\check.cpp src\ser_reader.cpp /Fe:compare.exe /link mfplat.lib mfreadwrite.lib mfuuid.lib"

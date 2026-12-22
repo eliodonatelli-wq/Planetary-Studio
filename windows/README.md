@@ -1,6 +1,6 @@
 # Planetary Studio • Windows x64 preview
 
-Estrarre tutto lo ZIP in una cartella locale e avviare PlanetaryStudio.exe. Richiede Windows x64, .NET Framework 4.8 e Media Foundation. Build di prova senza firma. Conservare insieme Engine.dll e Jupiter.cube.
+Estrarre tutto lo ZIP in una cartella locale e avviare PlanetaryStudio.exe. Destinazione Windows 10 x64 o Windows 11 x64. Richiede .NET Framework 4.8 o 4.8.1 e Media Foundation (verificare la presenza nelle edizioni N). Il runtime C++ è collegato staticamente. Elaborazione su CPU e rendering WPF software, senza requisiti di GPU dedicata. Test automatici su Windows Server 2022 x64. Restano da verificare sul PC reale entrambe le versioni desktop. Build di prova senza firma. Conservare insieme tutti i file dello ZIP.
 
 1. Scegliere la percentuale dei migliori frame prima di Open + stack. Aprire un SER con disco completo, una foto o un video supportato dai codec Windows. I video sono convertiti temporaneamente in SER BGR8 e richiedono spazio libero pari a larghezza × altezza × 3 × fotogrammi.
 2. Cambiare Fine, Medium, Coarse, AI o Wiener, denoise e colore. Premere Apply. AI e Wiener sono alternativi. Le elaborazioni neurali su CPU possono essere lente.

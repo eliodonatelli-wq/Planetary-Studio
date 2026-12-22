@@ -336,6 +336,12 @@ partial class Studio : Window {
                 b.Write((byte)(dx*dx+dy*dy<900?115+(x*y+i)%32:0));
             }
         }
+        await Open("video.avi",50);
+        if(raw.count!=3||raw.valid!=6||raw.w!=96||raw.h!=96)
+            throw new Exception("AVI import failed");
+        if(raw.pixels[3*(96*18+48)]<=raw.pixels[3*(96*78+48)])
+            throw new Exception("Video vertical orientation");
+        File.AppendAllText("smoke.log","Media Foundation uncompressed AVI: "+raw.note+Environment.NewLine);
         var six=File.ReadAllBytes("test.ser");
         six[38]=36;
         using(var file=File.Create("auto.ser")){
@@ -361,6 +367,13 @@ partial class Studio : Window {
         }
         await Apply();
         var expected=result;
+        foreach(Expander e in groups.Children)e.IsExpanded=((TextBlock)e.Header).Text=="CURVES"||((TextBlock)e.Header).Text=="PRESET GALLERY";
+        graph.Channel=0;
+        UpdateLayout();
+        var capture=new RenderTargetBitmap((int)ActualWidth,(int)ActualHeight,96,96,PixelFormats.Pbgra32);
+        capture.Render(this);
+        var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(capture));
+        using(var file=File.Create("window.png"))png.Save(file);
         if(expected.SequenceEqual(raw.pixels))throw new Exception("Unchanged");
         Save("test.pswin",true);Save("test.ppwin",false);
         await Render(raw,new State(),true);
@@ -417,6 +430,7 @@ partial class Studio : Window {
     [STAThread] public static int Main(string[] args){
         bool test=args.Contains("--test");
         try{
+            System.Windows.Media.RenderOptions.ProcessRenderMode=System.Windows.Interop.RenderMode.SoftwareOnly;
             var app=new Application();
             var win=new Studio();
             if(test)win.ContentRendered+=async delegate{

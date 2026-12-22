@@ -18,7 +18,11 @@ jobs:
           cmake -S . -B build -A x64
           cmake --build build --config Release
           ctest --test-dir build -C Release --output-on-failure
-      - run: ./windows/build.ps1
+      - run: |
+          (Get-CimInstance Win32_OperatingSystem).Caption
+          (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full').Release
+          python windows/movie_test.py
+          ./windows/build.ps1
       - run: |
           $p = Start-Process ./package/PlanetaryStudio.exe -ArgumentList '--test' -PassThru -Wait
           Get-Content smoke.log
@@ -41,3 +45,8 @@ jobs:
           name: Planetary-Studio-Windows-x64
           path: package/
           retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Windows-UI-smoke
+          path: window.png
+          retention-days: 1

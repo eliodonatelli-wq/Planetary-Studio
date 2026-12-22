@@ -1,9 +1,14 @@
 PLANETARY STUDIO • GUIDA RAPIDA WINDOWS x64
 
-1. Avvio
+1. Avvio e requisiti
+Sistemi di destinazione: Windows 10 x64 (minimo previsto) e Windows 11 x64.
+Test automatici su Windows Server 2022 x64. La prova su Windows 10 e 11 resta
+da fare. Calcolo su CPU e interfaccia software, senza GPU dedicata. Il runtime
+C++ è incorporato. Richiede .NET Framework 4.8 o 4.8.1 e Media Foundation,
+che può mancare nelle edizioni N. I codec disponibili dipendono dal sistema.
 Estrai l’intero ZIP. Apri PlanetaryStudio.exe e verifica che compaiano la barra
 in alto e i controlli a destra. Se compare un errore, annota il testo e la
-versione di Windows. L’app di prova richiede .NET Framework 4.8 e Media Foundation.
+versione di Windows. Conserva tutti i file estratti nella stessa cartella.
 
 2. Dal SER allo stack
 Prima di aprire il file scegli Best valid frames. Prova il 30–50% come punto
