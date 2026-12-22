@@ -1,0 +1,30 @@
+name: Windows preview
+on:
+  workflow_dispatch:
+  push:
+    branches: [windows-preview]
+permissions:
+  contents: read
+jobs:
+  preview:
+    if: github.repository == 'eliodonatelli-wq/Planetary-Studio' && github.ref == 'refs/heads/windows-preview' && (github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'Run Windows preview manually')
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          cmake -S . -B build -A x64
+          cmake --build build --config Release
+          ctest --test-dir build -C Release --output-on-failure
+      - run: ./windows/build.ps1
+      - run: |
+          $p = Start-Process ./package/PlanetaryStudio.exe -ArgumentList '--test' -PassThru -Wait
+          Get-Content smoke.log
+          if ($p.ExitCode -ne 0) { throw 'Application smoke test failed' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Planetary-Studio-Windows-x64
+          path: package/
+          retention-days: 7

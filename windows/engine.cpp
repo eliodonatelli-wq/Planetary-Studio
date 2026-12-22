@@ -1,0 +1,131 @@
+#include <cstring>
+#include <numeric>
+#include <functional>
+#include "FinishPipeline.hpp"
+using namespace planetary;
+#ifdef _WIN32
+#define API extern "C" __declspec(dllexport)
+#else
+#define API extern "C"
+#endif
+struct Source:ser::Reader{
+    using Reader::Reader;
+    bool compressed()const{return false;}
+};
+template<class F> const char* checked(F f){
+    static thread_local std::string message;
+    try{f();return nullptr;}
+    catch(const std::exception&e){message=e.what();return message.c_str();}
+}
+API const char* analyze(const wchar_t*path,int percent,int*info,uint16_t*out){
+    return checked([&]{
+        Source reader{std::filesystem::path(path)};
+        auto&m=reader.metadata();
+        if(m.width<16||m.height<16||uint64_t(m.width)*m.height>8000000)
+            throw std::runtime_error("Expected 16 px minimum and 8 MP maximum.");
+        if(!out){info[0]=m.width;info[1]=m.height;return;}
+        if(info[0]!=m.width||info[1]!=m.height)throw std::runtime_error("Source dimensions changed.");
+        quality::Analyzer q(m);
+        std::vector<uint8_t> buf(m.frame_bytes);
+        std::vector<quality::Frame> rank;
+        for(unsigned i=0;i<m.frame_count;i++){
+            reader.read_frame(i,buf);
+            auto f=q(i,buf);
+            if(f.flag==quality::Flag::valid)rank.push_back(f);
+        }
+        if(rank.empty())throw std::runtime_error("No complete planetary disk found.");
+        std::stable_sort(rank.begin(),rank.end(),[](auto&a,auto&b){return a.score>b.score;});
+        size_t count=std::max<size_t>(1,rank.size()*percent/100);
+        auto r=stack::run(reader,rank,count,std::atomic_bool(false),[](auto,auto){});
+        std::copy(r.pixels.begin(),r.pixels.end(),out);
+        info[2]=count;info[3]=rank.size();info[4]=m.frame_count;
+    });
+}
+API const char* process(int w,int h,uint16_t*in,int*v,const char*lut,uint16_t*out){
+    return checked([&]{
+        stack::Result raw{w,h,1,{in,in+size_t(w)*h*3}};
+        ser::Metadata m{};m.width=w;m.height=h;m.channels=3;m.bit_depth=16;
+        std::vector<uint8_t> bytes(raw.pixels.size()*2);
+        memcpy(bytes.data(),in,bytes.size());
+        auto disk=quality::Analyzer(m)(0,bytes);
+        if(disk.flag!=quality::Flag::valid)disk={0,quality::Flag::valid,0,w*.5,h*.5,w*.5,h*.5};
+        finish::Settings s;
+        s.gaussianBands=true;s.fine=v[0]*.01f;s.medium=v[1]*.01f;s.contrast=v[2]*.01f;
+        s.aiDeconvolution=v[3];s.radiusTenths=v[4];
+        s.denoiseMode=v[5]?finish::DenoiseMode::Neural:finish::DenoiseMode::Classical;
+        s.denoiseAmount=v[5]+v[6];
+        s.temperature=v[7]*.01f;s.tint=v[8]*.01f;s.saturation=v[9]*.01f;s.vibrance=v[10]*.01f;
+        if(v[11]){s.colorReference=colorref::loadCube(lut);s.colorReferencePercent=v[11];}
+        if(v[3]&&!finish::allowDeblur(raw,disk))throw std::runtime_error("AI unavailable at this size.");
+        if(s.denoiseAmount&&!finish::allowDenoise(raw))throw std::runtime_error("Denoise limited to 2.4 MP.");
+        auto r=finish::Pipeline(raw,disk).render(s);
+        std::copy(r.pixels.begin(),r.pixels.end(),out);
+    });
+}
+#ifdef _WIN32
+#include <windows.h>
+#include <mfapi.h>
+#include <mfidl.h>
+#include <mfreadwrite.h>
+#include <wrl/client.h>
+using Microsoft::WRL::ComPtr;
+static void requireMF(HRESULT hr){
+    if(FAILED(hr))throw std::runtime_error("Media Foundation could not decode this video. Check installed codecs.");
+}
+API const char* video(const wchar_t*path,const wchar_t*temp){
+    return checked([&]{
+        requireMF(MFStartup(MF_VERSION));
+        struct Cleanup{~Cleanup(){MFShutdown();}} cleanup;
+        ComPtr<IMFAttributes> attrs;
+        requireMF(MFCreateAttributes(&attrs,1));
+        requireMF(attrs->SetUINT32(MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING,TRUE));
+        ComPtr<IMFSourceReader> reader;
+        requireMF(MFCreateSourceReaderFromURL(path,attrs.Get(),&reader));
+        const DWORD stream=MF_SOURCE_READER_FIRST_VIDEO_STREAM;
+        requireMF(reader->SetStreamSelection(MF_SOURCE_READER_ALL_STREAMS,FALSE));
+        requireMF(reader->SetStreamSelection(stream,TRUE));
+        ComPtr<IMFMediaType> type;
+        requireMF(MFCreateMediaType(&type));
+        requireMF(type->SetGUID(MF_MT_MAJOR_TYPE,MFMediaType_Video));
+        requireMF(type->SetGUID(MF_MT_SUBTYPE,MFVideoFormat_RGB32));
+        requireMF(reader->SetCurrentMediaType(stream,nullptr,type.Get()));
+        requireMF(reader->GetCurrentMediaType(stream,type.ReleaseAndGetAddressOf()));
+        UINT32 w,h;
+        requireMF(MFGetAttributeSize(type.Get(),MF_MT_FRAME_SIZE,&w,&h));
+        if(w<16||h<16||uint64_t(w)*h>8000000)throw std::runtime_error("Video size unsupported.");
+        LONG stride=LONG(MFGetAttributeUINT32(type.Get(),MF_MT_DEFAULT_STRIDE,UINT32(-4*w)));
+        if(std::abs(int64_t(stride))<4*w)throw std::runtime_error("Invalid stride.");
+        std::ofstream file(std::filesystem::path(temp),std::ios::binary);
+        file.exceptions(std::ios::badbit|std::ios::failbit);
+        char header[178]="LUCAM-RECORDER";
+        UINT32 fields[]={0,101,0,w,h,8,0};
+        memcpy(header+14,fields,sizeof fields);
+        file.write(header,sizeof header);
+        std::vector<char> frame(size_t(w)*h*3);
+        for(;;){
+            DWORD flags=0;
+            ComPtr<IMFSample> sample;
+            requireMF(reader->ReadSample(stream,0,nullptr,&flags,nullptr,&sample));
+            if(flags&MF_SOURCE_READERF_ENDOFSTREAM)break;
+            if(flags&(MF_SOURCE_READERF_ERROR|MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED))
+                throw std::runtime_error("Video stream changed.");
+            if(!sample)continue;
+            ComPtr<IMFMediaBuffer> buf;
+            requireMF(sample->ConvertToContiguousBuffer(&buf));
+            BYTE*base;DWORD length;
+            requireMF(buf->Lock(&base,nullptr,&length));
+            auto pitch=std::abs(int64_t(stride));
+            bool valid=length>=pitch*(h-1)+4*w;
+            if(valid)for(unsigned y=0;y<h;y++){
+                auto row=base+pitch*(stride<0?h-1-y:y);
+                for(unsigned x=0;x<w;x++)memcpy(frame.data()+3*(y*w+x),row+4*x,3);
+            }
+            buf->Unlock();
+            if(!valid)throw std::runtime_error("Incomplete video frame.");
+            file.write(frame.data(),frame.size());
+            fields[6]++;
+        }
+        file.seekp(14);file.write(reinterpret_cast<char*>(fields),sizeof fields);file.close();
+    });
+}
+#endif

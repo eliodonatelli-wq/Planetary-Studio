@@ -1,0 +1,259 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Controls;
+using System.Windows.Media.Imaging;
+using Microsoft.Win32;
+
+class Studio : Window {
+    [DllImport("Engine.dll", ExactSpelling=true, CharSet=CharSet.Unicode)]
+    static extern IntPtr analyze(string path,int percent,[In,Out]int[] info,[Out]ushort[] pixels);
+    [DllImport("Engine.dll", ExactSpelling=true, CharSet=CharSet.Unicode)]
+    static extern IntPtr video(string path,string temp);
+    [DllImport("Engine.dll", ExactSpelling=true)]
+    static extern IntPtr process(int w,int h,ushort[] input,int[] settings,string lut,[Out]ushort[] output);
+    static void Check(IntPtr error){
+        if(error!=IntPtr.Zero) throw new Exception(Marshal.PtrToStringAnsi(error));
+    }
+    class Frame {
+        public int w,h;
+        public ushort[] pixels;
+        public string note;
+        public Frame(int x,int y){
+            if(x<16 || y<16 || (long)x*y>8000000) throw new Exception("Supported size 16 px to 8 MP");
+            w=x;h=y;pixels=new ushort[x*y*3];note=x+" × "+y;
+        }
+        public BitmapSource Bitmap(ushort[] data){
+            return BitmapSource.Create(w,h,96,96,PixelFormats.Rgb48,null,data,w*6);
+        }
+        public static Frame Open(string path,int percent){
+            string ext=Path.GetExtension(path).ToLowerInvariant();
+            if(new[]{".avi",".mp4",".mov",".wmv",".m4v"}.Contains(ext)){
+                string temp=Path.GetTempFileName();
+                try{Check(video(path,temp));return Stack(temp,percent);}
+                finally{File.Delete(temp);}
+            }
+            if(ext==".ser")return Stack(path,percent);
+            using(var file=File.OpenRead(path)){
+                var bmp=BitmapDecoder.Create(file,BitmapCreateOptions.PreservePixelFormat,BitmapCacheOption.OnLoad).Frames[0];
+                var frame=new Frame(bmp.PixelWidth,bmp.PixelHeight);
+                new FormatConvertedBitmap(bmp,PixelFormats.Rgb48,null,0).CopyPixels(frame.pixels,frame.w*6,0);
+                return frame;
+            }
+        }
+        static Frame Stack(string path,int percent){
+            int[] info=new int[5];
+            Check(analyze(path,percent,info,null));
+            var frame=new Frame(info[0],info[1]);
+            Check(analyze(path,percent,info,frame.pixels));
+            frame.note+="    Stacked "+info[2]+" / "+info[3]+" valid of "+info[4];
+            return frame;
+        }
+    }
+    class State {
+        public int[] values=new int[12];
+        public string lut="Jupiter.cube";
+        public State Clone(){return new State{values=(int[])values.Clone(),lut=lut};}
+    }
+    Frame raw;
+    State current=new State();
+    Stack<State> undo=new Stack<State>();
+    ushort[] result;
+    Image preview=new Image{Stretch=Stretch.Uniform,Margin=new Thickness(16)};
+    TextBlock status=new TextBlock{Margin=new Thickness(14),Text="Open a capture or image to begin"};
+    StackPanel panel=new StackPanel{Width=280,Margin=new Thickness(12)};
+    Slider[] sliders=new Slider[12];
+    CheckBox colorOnly=new CheckBox{Content="Color Only",Foreground=Brushes.White};
+    Slider strength,percent;
+    TextBlock lutName=new TextBlock();
+    string[] names={"Fine","Medium","Coarse","AI deconvolution","Wiener (0.1 px)","Neural denoise","Classic denoise","Temperature","Tint","Saturation","Vibrance","LUT amount"};
+    int[] max={200,200,200,3200,40,100,100,100,100,100,100,200};
+    int Min(int i){return i>=7 && i<=10?-100:0;}
+    void Label(string text){
+        panel.Children.Add(new TextBlock{Text=text,Foreground=Brushes.LightSkyBlue,Margin=new Thickness(0,14,0,6),FontWeight=FontWeights.Bold});
+    }
+    Slider ControlFor(string name,int lo,int hi,int value){
+        var label=new TextBlock();
+        var s=new Slider{Minimum=lo,Maximum=hi,IsSnapToTickEnabled=true,TickFrequency=1,Margin=new Thickness(0,2,0,6)};
+        Action show=delegate{label.Text=name+"    "+(int)s.Value;};
+        s.ValueChanged+=delegate{show();};
+        s.Value=value;show();panel.Children.Add(label);panel.Children.Add(s);return s;
+    }
+    void ButtonFor(Panel parent,string title,Func<Task> action){
+        var b=new Button{Content=title,Padding=new Thickness(10,6,10,6),Margin=new Thickness(3)};
+        b.Click+=async delegate{
+            IsEnabled=false;
+            try{await action();}
+            catch(Exception e){MessageBox.Show(this,e.Message,"Planetary Studio");Sync();}
+            finally{IsEnabled=true;}
+        };
+        parent.Children.Add(b);
+    }
+    string Pick(string filter,bool save){
+        FileDialog d=save?(FileDialog)new SaveFileDialog():new OpenFileDialog();
+        d.Filter=filter;
+        return d.ShowDialog(this)==true?d.FileName:null;
+    }
+    Studio(){
+        Title="Planetary Studio   /   Windows x64 preview";
+        Width=Math.Min(1280,SystemParameters.WorkArea.Width);Height=Math.Min(900,SystemParameters.WorkArea.Height);
+        Background=new SolidColorBrush(Color.FromRgb(14,18,26));Foreground=Brushes.White;
+        var dock=new DockPanel();Content=dock;
+        var bar=new WrapPanel{Margin=new Thickness(8)};
+        DockPanel.SetDock(bar,Dock.Top);dock.Children.Add(bar);
+        DockPanel.SetDock(status,Dock.Bottom);dock.Children.Add(status);
+        var scroll=new ScrollViewer{Content=panel,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,Background=new SolidColorBrush(Color.FromRgb(29,36,49))};
+        DockPanel.SetDock(scroll,Dock.Right);dock.Children.Add(scroll);dock.Children.Add(preview);
+        ButtonFor(bar,"Open + stack",async delegate{
+            var p=Pick("SER, video or image|*.ser;*.avi;*.mp4;*.mov;*.wmv;*.m4v;*.tif;*.tiff;*.png;*.jpg;*.jpeg;*.bmp",false);
+            if(p!=null)await Open(p,(int)percent.Value);
+        });
+        ButtonFor(bar,"Open project",async delegate{var p=Pick("Windows project|*.pswin",false);if(p!=null)await Load(p,true);});
+        ButtonFor(bar,"Save project",async delegate{var p=Pick("Windows project|*.pswin",true);if(p!=null)Save(p,true);await Task.Yield();});
+        ButtonFor(bar,"Apply",async delegate{await Apply();});
+        ButtonFor(bar,"Undo",async delegate{if(undo.Count>0){await Render(raw,undo.Peek(),false);undo.Pop();}});
+        ButtonFor(bar,"Reset",async delegate{await Render(raw,new State(),true);});
+        ButtonFor(bar,"Export TIFF",async delegate{var p=Pick("RGB 16-bit TIFF|*.tif",true);if(p!=null)Export(p);await Task.Yield();});
+        Label("QUALITY  /  set before opening");
+        percent=ControlFor("Best valid frames (%)",1,100,50);
+        for(int i=0;i<12;i++){
+            if(i==0)Label("GAUSSIAN WAVELETS");
+            if(i==3)Label("DECONVOLUTION");
+            if(i==5)Label("DENOISE");
+            if(i==7)Label("COLOR");
+            sliders[i]=ControlFor(names[i],Min(i),max[i],0);
+            int k=i;
+            sliders[i].ValueChanged+=delegate{
+                if(sliders[k].Value>0 && k>=3 && k<=6)sliders[k<=4?7-k:11-k].Value=0;
+            };
+        }
+        panel.Children.Add(lutName);
+        ButtonFor(panel,"Select .cube",async delegate{
+            var p=Pick("3D LUT|*.cube",false);
+            if(p!=null){var s=Read();s.lut=p;s.values[11]=100;await Render(raw,s,true);}
+        });
+        Label("PRESETS");
+        strength=ControlFor("Strength (%)",0,200,100);panel.Children.Add(colorOnly);
+        ButtonFor(panel,"Load preset",async delegate{var p=Pick("Windows preset|*.ppwin",false);if(p!=null)await Load(p,false);});
+        ButtonFor(panel,"Save preset",async delegate{var p=Pick("Windows preset|*.ppwin",true);if(p!=null)Save(p,false);await Task.Yield();});
+        Sync();
+    }
+    State Read(){
+        var s=current.Clone();
+        for(int i=0;i<12;i++)s.values[i]=(int)sliders[i].Value;
+        return s;
+    }
+    void Sync(){
+        for(int i=0;i<12;i++)sliders[i].Value=current.values[i];
+        lutName.Text=Path.GetFileName(current.lut);
+        if(raw!=null)status.Text=raw.note+"    •    Apply changes before saving or exporting";
+    }
+    async Task Apply(){await Render(raw,Read(),true);}
+    async Task Open(string path,int best){
+        status.Text="Reading and ranking frames...";
+        var f=await Task.Run(()=>Frame.Open(path,best));
+        f.note=Path.GetFileName(path)+"    "+f.note;
+        await Render(f,new State(),false);
+    }
+    async Task Render(Frame f,State s,bool remember){
+        if(f==null)throw new Exception("Open an image first.");
+        status.Text="Processing...";
+        var output=new ushort[f.pixels.Length];
+        string lut=s.lut=="Jupiter.cube"?Path.Combine(AppDomain.CurrentDomain.BaseDirectory,s.lut):s.lut;
+        await Task.Run(()=>Check(process(f.w,f.h,f.pixels,s.values,lut,output)));
+        preview.Source=f.Bitmap(output);
+        if(f!=raw)undo.Clear();
+        else if(remember)undo.Push(current);
+        raw=f;current=s;result=output;Sync();
+    }
+    void Export(string path){
+        if(raw==null)throw new Exception("Open an image first.");
+        var encoder=new TiffBitmapEncoder{Compression=TiffCompressOption.None};
+        encoder.Frames.Add(BitmapFrame.Create(raw.Bitmap(result)));
+        using(var file=File.Create(path))encoder.Save(file);
+    }
+    void Save(string path,bool project){
+        if(raw==null)throw new Exception("Open an image first.");
+        using(var b=new BinaryWriter(File.Create(path))){
+            b.Write(project?"PSWIN1":"PPWIN1");
+            foreach(int v in current.values)b.Write(v);
+            b.Write(current.lut);
+            if(project){
+                b.Write(raw.w);b.Write(raw.h);
+                byte[] bytes=new byte[raw.pixels.Length*2];
+                Buffer.BlockCopy(raw.pixels,0,bytes,0,bytes.Length);b.Write(bytes);
+            }
+        }
+    }
+    async Task Load(string path,bool project){
+        Frame frame=raw;var s=current.Clone();
+        using(var b=new BinaryReader(File.OpenRead(path))){
+            if(b.BaseStream.Length>49000000 || b.ReadString()!=(project?"PSWIN1":"PPWIN1"))throw new Exception("Invalid format.");
+            for(int i=0;i<12;i++){
+                int v=b.ReadInt32();
+                if(v<Min(i)||v>max[i])throw new Exception("Invalid setting.");
+                if(project || i>=7 || colorOnly.IsChecked!=true)
+                    s.values[i]=project?v:Math.Max(Min(i),Math.Min(max[i],(int)Math.Round(v*strength.Value/100)));
+            }
+            if(s.values[3]*s.values[4]!=0||s.values[5]*s.values[6]!=0)throw new Exception("Conflicting modes.");
+            s.lut=b.ReadString();
+            if(s.lut!="Jupiter.cube" && (!System.Text.RegularExpressions.Regex.IsMatch(s.lut,@"^[a-zA-Z]:\\.+\.cube$",System.Text.RegularExpressions.RegexOptions.IgnoreCase)))
+                throw new Exception("Expected a local .cube LUT.");
+            if(project){
+                frame=new Frame(b.ReadInt32(),b.ReadInt32());
+                int n=frame.pixels.Length*2;
+                if(b.BaseStream.Length-b.BaseStream.Position!=n)throw new Exception("Invalid stack.");
+                Buffer.BlockCopy(b.ReadBytes(n),0,frame.pixels,0,n);
+            }
+        }
+        await Render(frame,s,!project);
+    }
+    async Task Smoke(){
+        using(var b=new BinaryWriter(File.Create("test.ser"))){
+            b.Write(System.Text.Encoding.ASCII.GetBytes("LUCAM-RECORDER"));
+            foreach(int v in new[]{0,0,0,96,96,8,6})b.Write(v);
+            b.Write(new byte[136]);
+            for(int i=0;i<6;i++)for(int y=0;y<96;y++)for(int x=0;x<96;x++){
+                int dx=x-48-i%2,dy=y-48;
+                b.Write((byte)(dx*dx+dy*dy<900?115+(x*y+i)%32:0));
+            }
+        }
+        await Open("test.ser",50);
+        if(!raw.note.Contains("Stacked 3 / 6") || !IsVisible || preview.Source==null)throw new Exception(raw.note);
+        File.AppendAllText("smoke.log",raw.note+Environment.NewLine);
+        sliders[0].Value=60;sliders[1].Value=32;sliders[2].Value=20;sliders[11].Value=70;
+        await Apply();
+        var expected=result;
+        if(expected.SequenceEqual(raw.pixels))throw new Exception("Unchanged");
+        Save("test.pswin",true);Save("test.ppwin",false);
+        await Render(raw,new State(),true);
+        await Load("test.ppwin",false);
+        if(!result.SequenceEqual(expected))throw new Exception("Preset mismatch");
+        await Load("test.pswin",true);
+        if(!result.SequenceEqual(expected))throw new Exception("Project mismatch");
+        Export("test.tif");
+        var image=Frame.Open("test.tif",100);
+        if(image.w!=96||image.h!=96||!image.pixels.SequenceEqual(expected))throw new Exception("TIFF mismatch");
+        File.AppendAllText("smoke.log","WPF, Gaussian, LUT, preset, project and RGB48 TIFF OK");
+    }
+    [STAThread] public static int Main(string[] args){
+        bool test=args.Contains("--test");
+        try{
+            var app=new Application();
+            var win=new Studio();
+            if(test)win.ContentRendered+=async delegate{
+                try{await win.Smoke();app.Shutdown(0);}
+                catch(Exception e){File.AppendAllText("smoke.log",e.ToString());app.Shutdown(1);}
+            };
+            return app.Run(win);
+        }catch(Exception e){
+            if(test)File.WriteAllText("smoke.log",e.ToString());else MessageBox.Show(e.Message);
+            return 1;
+        }
+    }
+}
