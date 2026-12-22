@@ -10,13 +10,13 @@ using System.Windows.Controls;
 using System.Windows.Media.Imaging;
 using Microsoft.Win32;
 
-class Studio : Window {
+partial class Studio : Window {
     [DllImport("Engine.dll", ExactSpelling=true, CharSet=CharSet.Unicode)]
     static extern IntPtr analyze(string path,int percent,[In,Out]int[] info,[Out]ushort[] pixels);
     [DllImport("Engine.dll", ExactSpelling=true, CharSet=CharSet.Unicode)]
     static extern IntPtr video(string path,string temp);
     [DllImport("Engine.dll", ExactSpelling=true)]
-    static extern IntPtr process(int w,int h,ushort[] input,int[] settings,string lut,[Out]ushort[] output);
+    static extern IntPtr process(int w,int h,ushort[] input,int[] settings,string lut,[Out]ushort[] output,float[] parameters);
     static void Check(IntPtr error){
         if(error!=IntPtr.Zero) throw new Exception(Marshal.PtrToStringAnsi(error));
     }
@@ -58,7 +58,18 @@ class Studio : Window {
     class State {
         public int[] values=new int[12];
         public string lut="Jupiter.cube";
-        public State Clone(){return new State{values=(int[])values.Clone(),lut=lut};}
+        public float[][] curves=Defaults();
+        public float[] extra=new float[45];
+        public float[] Pack(){
+            var data=new float[45+6*33];
+            extra.CopyTo(data,0);
+            for(int c=0;c<6;c++){
+                data[45+c*33]=curves[c].Length;
+                curves[c].CopyTo(data,46+c*33);
+            }
+            return data;
+        }
+        public State Clone(){return new State{curves=Copy(curves),extra=(float[])extra.Clone(),values=(int[])values.Clone(),lut=lut};}
     }
     Frame raw;
     State current=new State();
@@ -140,8 +151,9 @@ class Studio : Window {
         ButtonFor(panel,"Create .cube from color sliders",async delegate{
             var p=Pick("3D LUT|*.cube",true);if(p!=null){var s=Read();await Task.Run(()=>Cube(p,s));}
         });
+        CurvePanel();
         Label("PRESET GALLERY");
-        var looks=new ComboBox{ItemsSource=new[]{"Neutral · No Color","Jupiter · Cassini","Saturn · Cassini","Mars · Hubble"},SelectedIndex=0,Margin=new Thickness(3)};
+        var looks=new ComboBox{ItemsSource=titles,SelectedIndex=0,Margin=new Thickness(3)};
         panel.Children.Add(looks);
         ButtonFor(panel,"Apply selected look",async delegate{await Look(looks.SelectedIndex);});
         strength=ControlFor("Strength (%)",0,200,100);panel.Children.Add(colorOnly);
@@ -149,15 +161,26 @@ class Studio : Window {
         ButtonFor(panel,"Save preset",async delegate{var p=Pick("Windows preset|*.ppwin",true);if(p!=null)Save(p,false);await Task.Yield();});
         Sync();
     }
-    async Task Look(int index){
-        var s=colorOnly.IsChecked==true?current.Clone():new State();
-        Array.Clear(s.values,7,5);
-        if(index>0){
-            s.lut=new[]{"","Jupiter.cube","Saturn.txt","Mars.txt"}[index];
-            s.values[11]=(int)strength.Value;
-        }else s.lut="Jupiter.cube";
-        await Render(raw,s,true);
+    State Recipe(State source){
+        var s=source.Clone();
+        float scale=(float)strength.Value/100;
+        for(int i=0;i<12;i++){
+            if(i<7&&colorOnly.IsChecked==true)s.values[i]=current.values[i];
+            else s.values[i]=Math.Max(Min(i),Math.Min(max[i],(int)(s.values[i]*scale)));
+        }
+        s.extra[0]*=scale;
+        for(int i=1;i<=24;i++)s.extra[i]=Math.Max(-1,Math.Min(1,s.extra[i]*scale));
+        for(int c=0;c<6;c++){
+            var a=s.curves[c];
+            if(scale==0)s.curves[c]=Identity(c);
+            else if(scale!=1)for(int j=0;j<a.Length;j+=2){
+                float neutral=c==5?.5f:a[j];
+                a[j+1]=Math.Max(0,Math.Min(1,neutral+(a[j+1]-neutral)*scale));
+            }
+        }
+        return s;
     }
+    async Task Look(int index){await Render(raw,Recipe(factory[index]),true);}
     static void Cube(string path,State s){
         const int n=17;
         var grid=new ushort[n*n*n*3];var dst=new ushort[grid.Length];
@@ -166,7 +189,7 @@ class Studio : Window {
             for(int c=0;c<3;c++,t/=n)grid[3*i+c]=(ushort)((t%n)*65535/(n-1));
         }
         var v=new int[12];Array.Copy(s.values,7,v,7,4);
-        Check(process(n,n*n,grid,v,"",dst));
+        Check(process(n,n*n,grid,v,"",dst,null));
         using(var file=new StreamWriter(path)){
             file.WriteLine("LUT_3D_SIZE 17");
             for(int i=0;i<dst.Length;i+=3)
@@ -174,12 +197,13 @@ class Studio : Window {
         }
     }
     State Read(){
-        var s=current.Clone();
+        var s=current.Clone();s.curves=Copy(graph.curves);
         for(int i=0;i<12;i++)s.values[i]=(int)sliders[i].Value;
         return s;
     }
     void Sync(){
         for(int i=0;i<12;i++)sliders[i].Value=current.values[i];
+        graph.curves=Copy(current.curves);graph.InvalidateVisual();
         lutName.Text=Path.GetFileName(current.lut);
         if(raw!=null)status.Text=raw.note+"    •    Apply changes before saving or exporting";
     }
@@ -195,7 +219,7 @@ class Studio : Window {
         status.Text="Processing...";
         var output=new ushort[f.pixels.Length];
         string lut=!Path.IsPathRooted(s.lut)?Path.Combine(AppDomain.CurrentDomain.BaseDirectory,s.lut):s.lut;
-        await Task.Run(()=>Check(process(f.w,f.h,f.pixels,s.values,lut,output)));
+        await Task.Run(()=>Check(process(f.w,f.h,f.pixels,s.values,lut,output,s.Pack())));
         preview.Source=f.Bitmap(output);
         if(f!=raw)undo.Clear();
         else if(remember)undo.Push(current);
@@ -210,7 +234,8 @@ class Studio : Window {
     void Save(string path,bool project){
         if(raw==null)throw new Exception("Open an image first.");
         using(var b=new BinaryWriter(File.Create(path))){
-            b.Write(project?"PSWIN1":"PPWIN1");
+            b.Write(project?"PSWIN2":"PPWIN2");
+            foreach(float f in current.Pack())b.Write(f);
             foreach(int v in current.values)b.Write(v);
             b.Write(current.lut);
             if(project){
@@ -221,18 +246,32 @@ class Studio : Window {
         }
     }
     async Task Load(string path,bool project){
-        Frame frame=raw;var s=current.Clone();
+        Frame frame=raw;var s=new State();
         using(var b=new BinaryReader(File.OpenRead(path))){
-            if(b.BaseStream.Length>49000000 || b.ReadString()!=(project?"PSWIN1":"PPWIN1"))throw new Exception("Invalid format.");
+            string prefix=project?"PSWIN":"PPWIN";
+            if(b.BaseStream.Length>49000000)throw new Exception("Invalid length.");
+            string format=b.ReadString();
+            if(format==prefix+"2"){
+                var data=new float[45+6*33];
+                for(int i=0;i<data.Length;i++){
+                    data[i]=b.ReadSingle();
+                    if(!(Math.Abs(data[i])<=100))throw new Exception("Invalid numeric setting");
+                }
+                Array.Copy(data,s.extra,45);
+                for(int c=0;c<6;c++){
+                    int n=(int)data[45+c*33];
+                    if(n<4||n>32||n%2!=0)throw new Exception("Invalid curve");
+                    s.curves[c]=data.Skip(46+c*33).Take(n).ToArray();
+                }
+            }else if(format!=prefix+"1")throw new Exception("Invalid format.");
             for(int i=0;i<12;i++){
                 int v=b.ReadInt32();
                 if(v<Min(i)||v>max[i])throw new Exception("Invalid setting.");
-                if(project || i>=7 || colorOnly.IsChecked!=true)
-                    s.values[i]=project?v:Math.Max(Min(i),Math.Min(max[i],(int)Math.Round(v*strength.Value/100)));
+                s.values[i]=v;
             }
             if(s.values[3]*s.values[4]!=0||s.values[5]*s.values[6]!=0)throw new Exception("Conflicting modes.");
             s.lut=b.ReadString();
-            if(!new[]{"Jupiter.cube","Mars.txt","Saturn.txt"}.Contains(s.lut) && (!System.Text.RegularExpressions.Regex.IsMatch(s.lut,@"^[a-zA-Z]:\\.+\.cube$",System.Text.RegularExpressions.RegexOptions.IgnoreCase)))
+            if(!new[]{"Jupiter.cube","Mars.txt","Saturn.txt","Embedded"}.Contains(s.lut) && (!System.Text.RegularExpressions.Regex.IsMatch(s.lut,@"^[a-zA-Z]:\\.+\.cube$",System.Text.RegularExpressions.RegexOptions.IgnoreCase)))
                 throw new Exception("Expected a local .cube LUT.");
             if(project){
                 frame=new Frame(b.ReadInt32(),b.ReadInt32());
@@ -241,7 +280,7 @@ class Studio : Window {
                 Buffer.BlockCopy(b.ReadBytes(n),0,frame.pixels,0,n);
             }
         }
-        await Render(frame,s,!project);
+        await Render(frame,project?s:Recipe(s),!project);
     }
     async Task Smoke(){
         using(var b=new BinaryWriter(File.Create("test.ser"))){
@@ -257,6 +296,11 @@ class Studio : Window {
         if(!raw.note.Contains("Stacked 3 / 6") || !IsVisible || preview.Source==null)throw new Exception(raw.note);
         File.AppendAllText("smoke.log",raw.note+Environment.NewLine);
         sliders[0].Value=60;sliders[1].Value=32;sliders[2].Value=20;sliders[11].Value=70;
+        for(int c=0;c<6;c++){
+            graph.Channel=c;
+            if(graph.Insert(.45f,.62f)!=2)throw new Exception("Insert");
+            graph.MoveNode(2,.47f,.6f);
+        }
         await Apply();
         var expected=result;
         if(expected.SequenceEqual(raw.pixels))throw new Exception("Unchanged");
@@ -269,10 +313,21 @@ class Studio : Window {
         Export("test.tif");
         var image=Frame.Open("test.tif",100);
         if(image.w!=96||image.h!=96||!image.pixels.SequenceEqual(expected))throw new Exception("TIFF mismatch");
-        colorOnly.IsChecked=true;
-        for(int i=0;i<=3;i++){
+        graph.Reset(true);await Apply();
+        if(result.SequenceEqual(expected))throw new Exception("Curves inactive");
+        await Render(raw,undo.Pop(),false);
+        if(!result.SequenceEqual(expected))throw new Exception("Undo curves");
+        colorOnly.IsChecked=true;strength.Value=50;
+        await Look(0);
+        if(current.values[0]!=60||Math.Abs(current.curves[0][3]-.24)>.00001)throw new Exception("Color Only curves");
+        strength.Value=100;colorOnly.IsChecked=false;
+        for(int i=0;i<factory.Length;i++){
             await Look(i);
-            if(current.values[0]!=60 || current.values[11]!=(i==0?0:100))throw new Exception("Gallery mismatch");
+            Save("recipe.ppwin",false);
+            var pixels=result;
+            await Render(raw,new State(),true);await Load("recipe.ppwin",false);
+            if(!result.SequenceEqual(pixels))throw new Exception(titles[i]+" reload");
+            File.AppendAllText("smoke.log",titles[i]+" "+pixels.Sum(x=>(long)x)+Environment.NewLine);
         }
         var custom=new State();custom.values[7]=30;
         Cube("custom.cube",custom);
@@ -280,9 +335,9 @@ class Studio : Window {
         await Render(raw,custom,true);
         if(raw.pixels.SequenceEqual(result))throw new Exception("Custom LUT mismatch");
         colorOnly.IsChecked=false;
-        await Look(0);
+        await Look(9);
         if(!raw.pixels.SequenceEqual(result))throw new Exception("Neutral mismatch");
-        File.AppendAllText("smoke.log","Gallery, custom cube, neutral, WPF, Gaussian, LUT, preset, project and RGB48 TIFF OK");
+        File.AppendAllText("smoke.log","Six curves, undo, Color Only, factory reload, custom cube, neutral, WPF, Gaussian, LUT, preset, project and RGB48 TIFF OK");
     }
     [STAThread] public static int Main(string[] args){
         bool test=args.Contains("--test");

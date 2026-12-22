@@ -21,22 +21,33 @@ da valori bassi e confrontali sullo stesso stack. Wiener usa decimi di pixel.
 Per il rumore scegli Neural o Classic denoise con moderazione per conservare
 i dettagli. Premi Apply e attendi la fine del calcolo.
 
-4. Galleria preset e LUT
-In Preset Gallery scegli Jupiter (LUT Cassini), Saturn (profilo Cassini) o
-Mars (profilo Hubble). Imposta Strength e premi Apply selected look. Parti
-da 50%, confronta con 100% e rifinisci con LUT amount e Apply. A 200% si
-raddoppia la differenza cromatica prima del limite di gamma.
+4. Curve
+In Curves scegli Luminance, Red, Green, Blue, Chroma o Saturation. Clicca per
+aggiungere un punto, trascinalo per modificarlo e usa il tasto destro su un
+punto interno per eliminarlo. Fino a 16 punti per canale. La saturazione ha
+lo zero sulla linea orizzontale centrale. Reset channel ripristina il canale,
+Reset curves tutti e sei. Premi Apply per elaborare e registrare in Undo.
 
-Color Only mantiene le regolazioni di dettaglio già applicate. Senza spunta
-(All Processing) i look integrati ripartono dallo stack e un preset personale
-richiama anche dettagli, deconvoluzione e denoise. Neutral · No Color con
-Color Only rimuove il colore applicato lasciando le altre regolazioni.
-Senza spunta azzera l’intera elaborazione, come Reset.
+5. Preset originali e LUT
+In Preset Gallery trovi le dieci ricette della build 9. Neutral e Art 1–3
+sono per Giove. Seguono Saturn · Neutral e Art 1–2, Mars · Rosetta e Art 1,
+poi Neutral · No Color. Neutral per Giove include colore e curva di luminanza.
+Per ciascuna ricetta imposta Strength e premi Apply selected look. Prova
+50% e 100%. Strength varia anche lo scostamento delle curve dalla neutralità.
+LUT amount regola il riferimento planetario. A 200% si raddoppia la differenza
+cromatica prima del limite di gamma. Premi Apply dopo le modifiche manuali.
+
+Color Only conserva il dettaglio applicato e sostituisce colore, punto di nero,
+mixer, correzioni selettive e tutte le curve, inclusa la luminanza. Senza spunta
+(All Processing) si richiamano anche deconvoluzione, dettagli e denoise.
+Neutral · No Color con Color Only rimuove le correzioni tonali e cromatiche.
+Senza spunta azzera l’intera elaborazione. I parametri di mixer e selezioni
+delle ricette sono conservati anche se non hanno un editor dedicato.
 
 Per creare una LUT imposta Temperature, Tint, Saturation e Vibrance. Create
 .cube from color sliders genera una griglia 17³ solo da questi quattro cursori,
 escludendo il riferimento planetario e i dettagli. Prima di provarla usa
-Neutral con Color Only, poi Select .cube. Evita così una doppia correzione.
+Neutral · No Color con Color Only, poi Select .cube. Evita così una doppia correzione.
 Non è prevista l’estrazione da una foto. Usa percorsi locali con caratteri ASCII.
 
 Dopo Apply usa Save preset per creare un file .ppwin. Per aggiornarlo salvalo
@@ -44,7 +55,7 @@ con lo stesso nome e conferma la sostituzione. Per richiamarlo scegli Strength
 e Color Only o All Processing prima di Load preset. I preset personali rimangono
 file separati dalla galleria integrata. Conserva le LUT nella posizione originale.
 
-5. Salvataggio
+6. Salvataggio
 Dopo Apply, Save project conserva stack e regolazioni in .pswin. Riapri con
 Open project. Mantieni le LUT personalizzate nel percorso originale. Export
 TIFF produce un RGB a 16 bit per canale delle dimensioni dello stack.

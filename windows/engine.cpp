@@ -41,7 +41,25 @@ API const char* analyze(const wchar_t*path,int percent,int*info,uint16_t*out){
         info[2]=count;info[3]=rank.size();info[4]=m.frame_count;
     });
 }
-API const char* process(int w,int h,uint16_t*in,int*v,const char*lut,uint16_t*out){
+static void curve(finish::ToneCurve& c,const float* a,int n){
+    if(n<4||n>32||n%2)throw std::runtime_error("Invalid curve size");
+    c.points.clear();
+    for(int i=0;i<n;i+=2){
+        if(!(a[i]>=0&&a[i]<=1&&a[i+1]>=0&&a[i+1]<=1&&(!i||a[i]>a[i-2])))
+            throw std::runtime_error("Invalid curve point");
+        c.points.push_back({a[i],a[i+1]});
+    }
+}
+API const char* table(int channel,float* points,int length,float* samples){
+    return checked([&]{
+        auto c=finish::ToneCurve::defaults().at(channel);
+        curve(c,points,length);
+        std::array<float,4097> values;
+        c.makeTable(values);
+        std::copy(values.begin(),values.end(),samples);
+    });
+}
+API const char* process(int w,int h,uint16_t*in,int*v,const char*lut,uint16_t*out,const float*params=nullptr){
     return checked([&]{
         stack::Result raw{w,h,1,{in,in+size_t(w)*h*3}};
         ser::Metadata m{};m.width=w;m.height=h;m.channels=3;m.bit_depth=16;
@@ -50,6 +68,20 @@ API const char* process(int w,int h,uint16_t*in,int*v,const char*lut,uint16_t*ou
         auto disk=quality::Analyzer(m)(0,bytes);
         if(disk.flag!=quality::Flag::valid)disk={0,quality::Flag::valid,0,w*.5,h*.5,w*.5,h*.5};
         finish::Settings s;
+        if(params){
+            s.blackPoint=params[0]/100.f;
+            for(int i=0;i<21;i++)s.mixer.values[i/3][i%3]=params[1+i];
+            if(params[25]){
+                finish::SelectiveColor c;
+                c.byLuma=true;c.temp=params[22];c.sat=params[23];c.tint=params[24];
+                c.lo=params[26];c.hi=params[27];c.feather=params[28];c.range=params[29];
+                s.selections.push_back(c);
+            }
+            for(int i=0;i<6;i++){
+                auto ptr=params+45+i*33;
+                curve(s.curves[i],ptr+1,int(*ptr));
+            }
+        }
         s.gaussianBands=true;s.fine=v[0]*.01f;s.medium=v[1]*.01f;s.contrast=v[2]*.01f;
         s.aiDeconvolution=v[3];s.radiusTenths=v[4];
         s.denoiseMode=v[5]?finish::DenoiseMode::Neural:finish::DenoiseMode::Classical;
@@ -57,7 +89,11 @@ API const char* process(int w,int h,uint16_t*in,int*v,const char*lut,uint16_t*ou
         s.temperature=v[7]*.01f;s.tint=v[8]*.01f;s.saturation=v[9]*.01f;s.vibrance=v[10]*.01f;
         if(v[11]){
             auto name=std::filesystem::path(lut).filename();
-            if(name=="Mars.txt"||name=="Saturn.txt"){
+            if(name=="Embedded"&&params){
+                auto look=std::make_shared<colorref::Look>();
+                for(int i=0;i<15;i++)look->palette[i/3][i%3]=params[30+i];
+                s.colorReference=look;
+            }else if(name=="Mars.txt"||name=="Saturn.txt"){
                 auto look=std::make_shared<colorref::Look>();
                 std::ifstream file(lut);
                 for(auto& row:look->palette)for(auto& x:row)
