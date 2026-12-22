@@ -23,6 +23,7 @@ partial class Studio {
     void QualityPanel(){
         Label("QUALITY  /  ranked best to worst");
         panel.Children.Add(quality);
+        autoPick=Toggle("Auto frame count (32+ valid)");
         percent=ControlFor("Best valid frames (%)",1,100,50);
         percent.ValueChanged+=delegate{Plot();};
         quality.MouseLeftButtonDown+=delegate(object o,System.Windows.Input.MouseButtonEventArgs e){
@@ -66,12 +67,18 @@ partial class Studio {
         for(int i=0;i<29;i++)if(control[i]!=null)control[i].Value=current.tools[i];
         flipX.IsChecked=current.tools[10]!=0;flipY.IsChecked=current.tools[11]!=0;
         classic.IsChecked=current.tools[28]!=0;
+        for(int i=1;i<25;i++)mixer[i].Value=current.extra[i]*100;
+        selectLuma.IsChecked=current.extra[25]!=0;
+        for(int i=26;i<29;i++)mixer[i].Value=current.extra[25]!=0?current.extra[i]:(i==26?0:i==27?100:50);
         black.Value=current.extra[0]*10;
     }
     void ReadTools(State s){
         for(int i=0;i<29;i++)if(control[i]!=null)s.tools[i]=(float)control[i].Value;
         s.tools[10]=flipX.IsChecked==true?1:0;s.tools[11]=flipY.IsChecked==true?1:0;
         s.tools[28]=classic.IsChecked==true?1:0;
+        for(int i=1;i<25;i++)s.extra[i]=(float)mixer[i].Value/100;
+        s.extra[25]=selectLuma.IsChecked==true?1:0;
+        for(int i=26;i<29;i++)s.extra[i]=(float)mixer[i].Value;
         s.extra[0]=(float)black.Value/10;
     }
     async Task Region(bool mask){
@@ -107,5 +114,50 @@ partial class Studio {
             dialog.DialogResult=true;
         };
         if(dialog.ShowDialog()==true)await Render(raw,s,true);
+    }
+    CheckBox autoPick,selectLuma;
+    Slider[] mixer=new Slider[29];
+    [System.Runtime.InteropServices.DllImport("Engine.dll",ExactSpelling=true,CharSet=System.Runtime.InteropServices.CharSet.Unicode)]
+    static extern IntPtr writeFits(string path,int w,int h,int count,ushort[] data);
+    [System.Runtime.InteropServices.DllImport("Engine.dll")]
+    static extern IntPtr referencePhoto(byte[] data,int count,[System.Runtime.InteropServices.Out]float[] colors);
+    static float[] Photo(string path){
+        using(var stream=System.IO.File.OpenRead(path)){
+            var src=System.Windows.Media.Imaging.BitmapDecoder.Create(stream,System.Windows.Media.Imaging.BitmapCreateOptions.PreservePixelFormat,
+                System.Windows.Media.Imaging.BitmapCacheOption.OnLoad).Frames[0];
+            double scale=Math.Min(1,512.0/Math.Max(src.PixelWidth,src.PixelHeight));
+            var small=new System.Windows.Media.Imaging.TransformedBitmap(src,new ScaleTransform(scale,scale));
+            var bitmap=new System.Windows.Media.Imaging.FormatConvertedBitmap(small,PixelFormats.Bgra32,null,0);
+            byte[] data=new byte[bitmap.PixelWidth*bitmap.PixelHeight*4];
+            bitmap.CopyPixels(data,bitmap.PixelWidth*4,0);
+            float[] colors=new float[15];Check(referencePhoto(data,data.Length/4,colors));
+            return colors;
+        }
+    }
+    void MoreColor(){
+        var row=new WrapPanel();panel.Children.Add(row);
+        foreach(string name in new[]{"Jupiter.cube","Saturn.txt","Mars.txt"}){
+            string file=name;
+            ButtonFor(row,System.IO.Path.GetFileNameWithoutExtension(file),async delegate{
+                var s=Read();s.lut=file;s.values[11]=100;await Render(raw,s,true);
+            });
+        }
+        ButtonFor(panel,"Reference from planet photo",async delegate{
+            string file=Pick("Planet on dark sky|*.png;*.tif;*.tiff;*.jpg;*.jpeg;*.bmp",false);
+            if(file==null)return;
+            var s=Read();Array.Copy(Photo(file),0,s.extra,30,15);
+            s.lut="Embedded";s.values[11]=100;await Render(raw,s,true);
+        });
+        Label("COLOR MIXER");
+        int i=1;
+        foreach(string band in new[]{"Red","Orange","Yellow","Green","Cyan","Blue","Magenta"})
+            foreach(string axis in new[]{"hue","saturation","brightness"})mixer[i++]=ControlFor(band+" "+axis,-100,100,0);
+        Label("SELECTIVE COLOR");
+        selectLuma=Toggle("Select by luminance");
+        mixer[26]=ControlFor("Low",0,100,0);mixer[27]=ControlFor("High",0,100,100);
+        mixer[28]=ControlFor("Feather",0,100,50);
+        mixer[22]=ControlFor("Temperature",-100,100,0);
+        mixer[23]=ControlFor("Saturation",-100,100,0);
+        mixer[24]=ControlFor("Tint",-100,100,0);
     }
 }

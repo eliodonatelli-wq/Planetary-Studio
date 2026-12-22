@@ -21,7 +21,7 @@ partial class Studio : Window {
         if(error!=IntPtr.Zero) throw new Exception(Marshal.PtrToStringAnsi(error));
     }
     class Frame {
-        public int w,h;
+        public int w,h,count=1,valid;
         public ushort[] pixels;
         public string note,source;
         public float[] scores;
@@ -53,6 +53,7 @@ partial class Studio : Window {
             var frame=new Frame(info[0],info[1]);
             frame.scores=new float[256];frame.source=path;
             Check(analyze(path,percent,info,frame.pixels,scale,fraction,local,frame.scores));
+            frame.count=info[2];frame.valid=info[3];
             frame.note+="    Stacked "+info[2]+" / "+info[3]+" valid of "+info[4];
             return frame;
         }
@@ -82,6 +83,7 @@ partial class Studio : Window {
     BitmapSource rendered;
     Image preview=new Image{Stretch=Stretch.Uniform,Margin=new Thickness(16)};
     TextBlock status=new TextBlock{Margin=new Thickness(14),Text="Open a capture or image to begin"};
+    StackPanel groups;
     StackPanel panel=new StackPanel{Width=280,Margin=new Thickness(12)};
     Slider[] sliders=new Slider[12];
     CheckBox colorOnly=new CheckBox{Content="Color Only (off = All Processing)",Foreground=Brushes.White};
@@ -91,7 +93,10 @@ partial class Studio : Window {
     int[] max={200,200,200,3200,40,100,100,100,100,100,100,200};
     int Min(int i){return i>=7 && i<=9?-100:0;}
     void Label(string text){
-        panel.Children.Add(new TextBlock{Text=text,Foreground=Brushes.LightSkyBlue,Margin=new Thickness(0,14,0,6),FontWeight=FontWeights.Bold});
+        panel=new StackPanel{Margin=new Thickness(4,8,4,8)};
+        var section=new Expander{Header=new TextBlock{Text=text,FontWeight=FontWeights.Bold,Foreground=Brushes.LightSkyBlue},
+            Foreground=Brushes.White,Margin=new Thickness(0,5,0,5),Content=panel,IsExpanded=text.StartsWith("QUALITY")||text.StartsWith("PRESET")};
+        groups.Children.Add(section);
     }
     Slider ControlFor(string name,int lo,int hi,int value){
         var label=new TextBlock();
@@ -123,6 +128,7 @@ partial class Studio : Window {
         var bar=new WrapPanel{Margin=new Thickness(8)};
         DockPanel.SetDock(bar,Dock.Top);dock.Children.Add(bar);
         DockPanel.SetDock(status,Dock.Bottom);dock.Children.Add(status);
+        groups=panel;
         var scroll=new ScrollViewer{Content=panel,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,Background=new SolidColorBrush(Color.FromRgb(29,36,49))};
         DockPanel.SetDock(scroll,Dock.Right);dock.Children.Add(scroll);dock.Children.Add(preview);
         ButtonFor(bar,"Open + stack",async delegate{
@@ -134,7 +140,11 @@ partial class Studio : Window {
         ButtonFor(bar,"Apply",async delegate{await Apply();});
         ButtonFor(bar,"Undo",async delegate{if(undo.Count>0){await Render(raw,undo.Peek(),false);undo.Pop();}});
         ButtonFor(bar,"Reset",async delegate{await Render(raw,new State(),true);});
-        ButtonFor(bar,"Export TIFF",async delegate{var p=Pick("RGB 16-bit TIFF|*.tif",true);if(p!=null)Export(p);await Task.Yield();});
+        ButtonFor(bar,"Export",async delegate{var p=Pick("RGB 16-bit TIFF|*.tif|RGB 16-bit PNG|*.png|FITS|*.fits|JPEG|*.jpg",true);if(p!=null)Export(p);await Task.Yield();});
+        ButtonFor(bar,"Before / After",delegate{
+            if(raw!=null)preview.Source=preview.Source==rendered?raw.Bitmap(raw.pixels):rendered;
+            return Task.FromResult(0);
+        });
         QualityPanel();
         for(int i=0;i<12;i++){
             if(i==0)Label("GAUSSIAN WAVELETS");
@@ -155,6 +165,7 @@ partial class Studio : Window {
         ButtonFor(panel,"Create .cube from color sliders",async delegate{
             var p=Pick("3D LUT|*.cube",true);if(p!=null){var s=Read();await Task.Run(()=>Cube(p,s));}
         });
+        MoreColor();
         CurvePanel();
         AdvancedPanel();
         Label("PRESET GALLERY");
@@ -164,6 +175,8 @@ partial class Studio : Window {
         strength=ControlFor("Strength (%)",0,200,100);panel.Children.Add(colorOnly);
         ButtonFor(panel,"Load preset",async delegate{var p=Pick("Windows preset|*.ppwin",false);if(p!=null)await Load(p,false);});
         ButtonFor(panel,"Save preset",async delegate{var p=Pick("Windows preset|*.ppwin",true);if(p!=null)Save(p,false);await Task.Yield();});
+        var gallery=groups.Children[groups.Children.Count-1];
+        groups.Children.Remove(gallery);groups.Children.Insert(1,gallery);
         Sync();
     }
     State Recipe(State source){
@@ -221,7 +234,9 @@ partial class Studio : Window {
         status.Text="Reading and ranking frames...";
         float scale=1+.5f*drizzle.SelectedIndex,fraction=(float)pixfrac.Value/100;
         int local=alignment.IsChecked==true?1:0;
+        if(autoPick.IsChecked==true)best=0;
         var f=await Task.Run(()=>Frame.Open(path,best,scale,fraction,local));
+        if(best==0&&f.scores!=null)percent.Value=Math.Max(1,Math.Round(100.0*f.count/f.valid));
         f.note=Path.GetFileName(path)+"    "+f.note;
         await Render(f,new State(),false);
     }
@@ -241,14 +256,21 @@ partial class Studio : Window {
     }
     void Export(string path){
         if(raw==null)throw new Exception("Open an image first.");
-        var encoder=new TiffBitmapEncoder{Compression=TiffCompressOption.None};
+        BitmapEncoder encoder;
+        switch(Path.GetExtension(path).ToLowerInvariant()){
+            case ".fits":Check(writeFits(path,rendered.PixelWidth,rendered.PixelHeight,raw.count,result));return;
+            case ".png":encoder=new PngBitmapEncoder();break;
+            case ".jpg":encoder=new JpegBitmapEncoder{QualityLevel=95};break;
+            default:encoder=new TiffBitmapEncoder{Compression=TiffCompressOption.None};break;
+        }
         encoder.Frames.Add(BitmapFrame.Create(rendered));
         using(var file=File.Create(path))encoder.Save(file);
     }
     void Save(string path,bool project){
         if(raw==null)throw new Exception("Open an image first.");
         using(var b=new BinaryWriter(File.Create(path))){
-            b.Write(project?"PSWIN3":"PPWIN3");
+            b.Write(project?"PSWIN4":"PPWIN3");
+            if(project)b.Write(raw.count);
             foreach(float f in current.Pack())b.Write(f);
             foreach(int v in current.values)b.Write(v);
             b.Write(current.lut);
@@ -265,6 +287,10 @@ partial class Studio : Window {
             string prefix=project?"PSWIN":"PPWIN";
             if(b.BaseStream.Length>49000000)throw new Exception("Invalid length.");
             string format=b.ReadString();
+            int count=1;
+            if(project&&format=="PSWIN4"){
+                count=b.ReadInt32();if(count<1)throw new Exception("Invalid count");format="PSWIN3";
+            }
             if(format==prefix+"2"||format==prefix+"3"){
                 var data=new float[format==prefix+"3"?272:243];
                 for(int i=0;i<data.Length;i++){
@@ -292,7 +318,7 @@ partial class Studio : Window {
             if(!new[]{"Jupiter.cube","Mars.txt","Saturn.txt","Embedded"}.Contains(s.lut) && (!System.Text.RegularExpressions.Regex.IsMatch(s.lut,@"^[a-zA-Z]:\\.+\.cube$",System.Text.RegularExpressions.RegexOptions.IgnoreCase)))
                 throw new Exception("Expected a local .cube LUT.");
             if(project){
-                frame=new Frame(b.ReadInt32(),b.ReadInt32());
+                frame=new Frame(b.ReadInt32(),b.ReadInt32());frame.count=count;
                 int n=frame.pixels.Length*2;
                 if(b.BaseStream.Length-b.BaseStream.Position!=n)throw new Exception("Invalid stack.");
                 Buffer.BlockCopy(b.ReadBytes(n),0,frame.pixels,0,n);
@@ -310,6 +336,14 @@ partial class Studio : Window {
                 b.Write((byte)(dx*dx+dy*dy<900?115+(x*y+i)%32:0));
             }
         }
+        var six=File.ReadAllBytes("test.ser");
+        six[38]=36;
+        using(var file=File.Create("auto.ser")){
+            file.Write(six,0,178);
+            for(int k=0;k<6;k++)file.Write(six,178,six.Length-178);
+        }
+        autoPick.IsChecked=true;await Open("auto.ser",50);autoPick.IsChecked=false;
+        if(raw.count<32||raw.count>36)throw new Exception("Auto selection");
         foreach(int index in new[]{1,2,0}){
             drizzle.SelectedIndex=index;await Open("test.ser",50);
             if(raw.w!=96+48*index||raw.h!=raw.w||raw.scores==null||raw.pixels.Max()==0)
@@ -345,13 +379,17 @@ partial class Studio : Window {
         await Look(0);
         if(current.values[0]!=60||Math.Abs(current.curves[0][3]-.24)>.00001)throw new Exception("Color Only curves");
         strength.Value=100;colorOnly.IsChecked=false;
+        // Aggregate reference on this fixture from the build 9 C++ pipeline with Apple Accelerate.
+        long[] mac={346300175,328287539,303153958,331933597,315474052,312350340,318510006,283975596,287968643,280630785};
         for(int i=0;i<factory.Length;i++){
             await Look(i);
             Save("recipe.ppwin",false);
             var pixels=result;
             await Render(raw,new State(),true);await Load("recipe.ppwin",false);
             if(!result.SequenceEqual(pixels))throw new Exception(titles[i]+" reload");
-            File.AppendAllText("smoke.log",titles[i]+" "+pixels.Sum(x=>(long)x)+Environment.NewLine);
+            long delta=pixels.Sum(x=>(long)x)-mac[i];
+            File.AppendAllText("smoke.log",titles[i]+" RGB sum delta vs Accelerate "+delta+Environment.NewLine);
+            if(Math.Abs(delta)>mac[i]/1000)throw new Exception("Aggregate mismatch");
         }
         var custom=new State();custom.values[7]=30;
         Cube("custom.cube",custom);
@@ -369,7 +407,12 @@ partial class Studio : Window {
         var saved=result;
         await Load("mask.pswin",true);
         if(!result.SequenceEqual(saved)||!Frame.Open("crop.tif",100).pixels.SequenceEqual(saved))throw new Exception("Geometry mismatch");
-        File.AppendAllText("smoke.log","Drizzle, quality, local stack, geometry, six curves, undo, Color Only, factory reload, custom cube, neutral, WPF, Gaussian, LUT, preset, project and RGB48 TIFF OK");
+        Export("test.png");Export("test.fits");Export("test.jpg");
+        if(!Frame.Open("test.png",100).pixels.SequenceEqual(saved)||Frame.Open("test.jpg",100).w!=48||
+            new FileInfo("test.fits").Length%2880!=0||File.ReadAllBytes("test.fits")[0]!=83)throw new Exception("Other exports");
+        var photo=Photo("test.png");
+        if(photo.Length!=15)throw new Exception("Photo palette");
+        File.AppendAllText("smoke.log","PNG FITS JPEG photo, drizzle, quality, local stack, geometry, six curves, undo, Color Only, factory reload, custom cube, neutral, WPF, Gaussian, LUT, preset, project and RGB48 TIFF OK");
     }
     [STAThread] public static int Main(string[] args){
         bool test=args.Contains("--test");

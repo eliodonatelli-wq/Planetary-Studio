@@ -10,6 +10,7 @@ Prima di aprire il file scegli Best valid frames. Prova il 30–50% come punto
 di partenza. Open + stack apre il SER, scarta i dischi mancanti o tagliati,
 ordina i frame per qualità, allinea e combina i migliori. Leggi in basso quanti
 sono stati usati. Per cambiare percentuale riapri il SER dopo aver salvato.
+Auto frame count usa la stima della build 9 con almeno 32 frame validi.
 Il grafico ordina i frame validi dal migliore al peggiore. Clicca sul
 grafico per spostare il limite giallo e usa Restack from source dopo aver
 salvato le modifiche. A 1× puoi attivare Local alignment. Drizzle 1,5× e 2×
@@ -47,14 +48,18 @@ Color Only conserva il dettaglio applicato e sostituisce colore, punto di nero,
 mixer, correzioni selettive e tutte le curve, inclusa la luminanza. Senza spunta
 (All Processing) si richiamano anche deconvoluzione, dettagli e denoise.
 Neutral · No Color con Color Only rimuove le correzioni tonali e cromatiche.
-Senza spunta azzera l’intera elaborazione. I parametri di mixer e selezioni
-delle ricette sono conservati anche se non hanno un editor dedicato.
+Senza spunta azzera l’intera elaborazione. Color Mixer regola tonalità,
+saturazione e luminosità in sette bande. Selective Color permette una
+selezione di luminanza con estremi e sfumatura. Before / After alterna
+lo stack originale e il risultato. Espandi le sezioni con la freccia.
 
 Per creare una LUT imposta Temperature, Tint, Saturation e Vibrance. Create
 .cube from color sliders genera una griglia 17³ solo da questi quattro cursori,
 escludendo il riferimento planetario e i dettagli. Prima di provarla usa
 Neutral · No Color con Color Only, poi Select .cube. Evita così una doppia correzione.
-Non è prevista l’estrazione da una foto. Usa percorsi locali con caratteri ASCII.
+Reference from planet photo ricava un profilo cromatico da una foto su cielo
+scuro e lo incorpora nel preset. I pulsanti Jupiter, Saturn e Mars applicano
+il singolo riferimento. Per i file .cube usa percorsi locali con caratteri ASCII.
 
 Dopo Apply usa Save preset per creare un file .ppwin. Per aggiornarlo salvalo
 con lo stesso nome e conferma la sostituzione. Per richiamarlo scegli Strength
@@ -72,7 +77,7 @@ seleziona le bande classiche al posto delle gaussiane.
 
 7. Salvataggio
 Dopo Apply, Save project conserva stack e regolazioni in .pswin. Riapri con
-Open project. Export TIFF produce RGB a 16 bit per canale con le dimensioni
+Open project. Export offre TIFF e PNG RGB a 16 bit, FITS e JPEG a 8 bit con le dimensioni
 dello stack elaborato o del ritaglio. La versione legge anche i progetti e
 preset delle anteprime Windows precedenti. Salva con un nuovo nome per
 conservarli. I documenti Mac non sono intercambiabili con quelli Windows.

@@ -3,6 +3,8 @@
 #include <functional>
 #include "FinishPipeline.hpp"
 #include "Orientation.hpp"
+#include "Auto.hpp"
+#include "Fits.hpp"
 using namespace planetary;
 #ifdef _WIN32
 #define API extern "C" __declspec(dllexport)
@@ -40,10 +42,34 @@ API const char* analyze(const wchar_t*path,int percent,int*info,uint16_t*out,flo
         if(rank.empty())throw std::runtime_error("No complete planetary disk found.");
         std::stable_sort(rank.begin(),rank.end(),[](auto&a,auto&b){return a.score>b.score;});
         size_t count=std::max<size_t>(1,rank.size()*percent/100);
+        if(percent==0)count=autopick::run(reader,rank,std::atomic_bool(false),[](auto,auto){}).choice.count;
         auto r=stack::run(reader,rank,count,std::atomic_bool(false),[](auto,auto){},local!=0,scale,fraction);
         for(int i=0;i<256;i++)scores[i]=float(rank[i*(rank.size()-1)/255].score/std::max(1e-20,rank.front().score));
         std::copy(r.pixels.begin(),r.pixels.end(),out);
         info[2]=count;info[3]=rank.size();info[4]=m.frame_count;
+    });
+}
+API const char* writeFits(const wchar_t*path,int w,int h,int count,uint16_t*data){
+    return checked([&]{
+        auto bytes=planetary::file::fits({w,h,size_t(count),{data,data+size_t(w)*h*3}});
+        std::ofstream out(std::filesystem::path(path),std::ios::binary);
+        out.exceptions(std::ios::badbit|std::ios::failbit);
+        out.write(reinterpret_cast<const char*>(bytes.data()),bytes.size());
+        out.close();
+    });
+}
+API const char* referencePhoto(uint8_t*data,int count,float*colors){
+    return checked([&]{
+        using namespace colorref;
+        std::vector<RGB> p;
+        float peak=0;
+        for(int i=0;i<count;i++,data+=4)if(data[3]>245){
+            RGB v={data[2]/255.f,data[1]/255.f,data[0]/255.f};
+            peak=std::max(peak,luma(v));p.push_back(v);
+        }
+        std::erase_if(p,[&](auto v){return luma(v)<=std::max(.055f,peak*.16f);});
+        auto look=reference(std::move(p));
+        for(int i=0;i<15;i++)colors[i]=look->palette[i/3][i%3];
     });
 }
 static void curve(finish::ToneCurve& c,const float* a,int n){
