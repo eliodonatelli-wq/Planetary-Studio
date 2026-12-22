@@ -68,12 +68,12 @@ class Studio : Window {
     TextBlock status=new TextBlock{Margin=new Thickness(14),Text="Open a capture or image to begin"};
     StackPanel panel=new StackPanel{Width=280,Margin=new Thickness(12)};
     Slider[] sliders=new Slider[12];
-    CheckBox colorOnly=new CheckBox{Content="Color Only",Foreground=Brushes.White};
+    CheckBox colorOnly=new CheckBox{Content="Color Only (off = All Processing)",Foreground=Brushes.White};
     Slider strength,percent;
     TextBlock lutName=new TextBlock();
     string[] names={"Fine","Medium","Coarse","AI deconvolution","Wiener (0.1 px)","Neural denoise","Classic denoise","Temperature","Tint","Saturation","Vibrance","LUT amount"};
     int[] max={200,200,200,3200,40,100,100,100,100,100,100,200};
-    int Min(int i){return i>=7 && i<=10?-100:0;}
+    int Min(int i){return i>=7 && i<=9?-100:0;}
     void Label(string text){
         panel.Children.Add(new TextBlock{Text=text,Foreground=Brushes.LightSkyBlue,Margin=new Thickness(0,14,0,6),FontWeight=FontWeights.Bold});
     }
@@ -137,11 +137,41 @@ class Studio : Window {
             var p=Pick("3D LUT|*.cube",false);
             if(p!=null){var s=Read();s.lut=p;s.values[11]=100;await Render(raw,s,true);}
         });
-        Label("PRESETS");
+        ButtonFor(panel,"Create .cube from color sliders",async delegate{
+            var p=Pick("3D LUT|*.cube",true);if(p!=null){var s=Read();await Task.Run(()=>Cube(p,s));}
+        });
+        Label("PRESET GALLERY");
+        var looks=new ComboBox{ItemsSource=new[]{"Neutral · No Color","Jupiter · Cassini","Saturn · Cassini","Mars · Hubble"},SelectedIndex=0,Margin=new Thickness(3)};
+        panel.Children.Add(looks);
+        ButtonFor(panel,"Apply selected look",async delegate{await Look(looks.SelectedIndex);});
         strength=ControlFor("Strength (%)",0,200,100);panel.Children.Add(colorOnly);
         ButtonFor(panel,"Load preset",async delegate{var p=Pick("Windows preset|*.ppwin",false);if(p!=null)await Load(p,false);});
         ButtonFor(panel,"Save preset",async delegate{var p=Pick("Windows preset|*.ppwin",true);if(p!=null)Save(p,false);await Task.Yield();});
         Sync();
+    }
+    async Task Look(int index){
+        var s=colorOnly.IsChecked==true?current.Clone():new State();
+        Array.Clear(s.values,7,5);
+        if(index>0){
+            s.lut=new[]{"","Jupiter.cube","Saturn.txt","Mars.txt"}[index];
+            s.values[11]=(int)strength.Value;
+        }else s.lut="Jupiter.cube";
+        await Render(raw,s,true);
+    }
+    static void Cube(string path,State s){
+        const int n=17;
+        var grid=new ushort[n*n*n*3];var dst=new ushort[grid.Length];
+        for(int i=0;i<grid.Length/3;i++){
+            int t=i;
+            for(int c=0;c<3;c++,t/=n)grid[3*i+c]=(ushort)((t%n)*65535/(n-1));
+        }
+        var v=new int[12];Array.Copy(s.values,7,v,7,4);
+        Check(process(n,n*n,grid,v,"",dst));
+        using(var file=new StreamWriter(path)){
+            file.WriteLine("LUT_3D_SIZE 17");
+            for(int i=0;i<dst.Length;i+=3)
+                file.WriteLine(string.Format(System.Globalization.CultureInfo.InvariantCulture,"{0:F8} {1:F8} {2:F8}",dst[i]/65535.0,dst[i+1]/65535.0,dst[i+2]/65535.0));
+        }
     }
     State Read(){
         var s=current.Clone();
@@ -164,7 +194,7 @@ class Studio : Window {
         if(f==null)throw new Exception("Open an image first.");
         status.Text="Processing...";
         var output=new ushort[f.pixels.Length];
-        string lut=s.lut=="Jupiter.cube"?Path.Combine(AppDomain.CurrentDomain.BaseDirectory,s.lut):s.lut;
+        string lut=!Path.IsPathRooted(s.lut)?Path.Combine(AppDomain.CurrentDomain.BaseDirectory,s.lut):s.lut;
         await Task.Run(()=>Check(process(f.w,f.h,f.pixels,s.values,lut,output)));
         preview.Source=f.Bitmap(output);
         if(f!=raw)undo.Clear();
@@ -202,7 +232,7 @@ class Studio : Window {
             }
             if(s.values[3]*s.values[4]!=0||s.values[5]*s.values[6]!=0)throw new Exception("Conflicting modes.");
             s.lut=b.ReadString();
-            if(s.lut!="Jupiter.cube" && (!System.Text.RegularExpressions.Regex.IsMatch(s.lut,@"^[a-zA-Z]:\\.+\.cube$",System.Text.RegularExpressions.RegexOptions.IgnoreCase)))
+            if(!new[]{"Jupiter.cube","Mars.txt","Saturn.txt"}.Contains(s.lut) && (!System.Text.RegularExpressions.Regex.IsMatch(s.lut,@"^[a-zA-Z]:\\.+\.cube$",System.Text.RegularExpressions.RegexOptions.IgnoreCase)))
                 throw new Exception("Expected a local .cube LUT.");
             if(project){
                 frame=new Frame(b.ReadInt32(),b.ReadInt32());
@@ -239,7 +269,20 @@ class Studio : Window {
         Export("test.tif");
         var image=Frame.Open("test.tif",100);
         if(image.w!=96||image.h!=96||!image.pixels.SequenceEqual(expected))throw new Exception("TIFF mismatch");
-        File.AppendAllText("smoke.log","WPF, Gaussian, LUT, preset, project and RGB48 TIFF OK");
+        colorOnly.IsChecked=true;
+        for(int i=0;i<=3;i++){
+            await Look(i);
+            if(current.values[0]!=60 || current.values[11]!=(i==0?0:100))throw new Exception("Gallery mismatch");
+        }
+        var custom=new State();custom.values[7]=30;
+        Cube("custom.cube",custom);
+        custom.lut=Path.GetFullPath("custom.cube");custom.values[7]=0;custom.values[11]=100;
+        await Render(raw,custom,true);
+        if(raw.pixels.SequenceEqual(result))throw new Exception("Custom LUT mismatch");
+        colorOnly.IsChecked=false;
+        await Look(0);
+        if(!raw.pixels.SequenceEqual(result))throw new Exception("Neutral mismatch");
+        File.AppendAllText("smoke.log","Gallery, custom cube, neutral, WPF, Gaussian, LUT, preset, project and RGB48 TIFF OK");
     }
     [STAThread] public static int Main(string[] args){
         bool test=args.Contains("--test");

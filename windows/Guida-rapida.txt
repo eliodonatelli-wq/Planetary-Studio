@@ -1,0 +1,54 @@
+PLANETARY STUDIO • GUIDA RAPIDA WINDOWS x64
+
+1. Avvio
+Estrai l’intero ZIP. Apri PlanetaryStudio.exe e verifica che compaiano la barra
+in alto e i controlli a destra. Se compare un errore, annota il testo e la
+versione di Windows. L’app di prova richiede .NET Framework 4.8 e Media Foundation.
+
+2. Dal SER allo stack
+Prima di aprire il file scegli Best valid frames. Prova il 30–50% come punto
+di partenza. Open + stack apre il SER, scarta i dischi mancanti o tagliati,
+ordina i frame per qualità, allinea e combina i migliori. Leggi in basso quanti
+sono stati usati. Per cambiare percentuale riapri il SER dopo aver salvato.
+Puoi anche aprire una foto o un video compatibile con i codec di Windows.
+
+3. Dettagli
+Aumenta poco alla volta Fine per i dettagli minuti, Medium per le strutture
+intermedie e Coarse per quelle più ampie. Premi Apply e controlla il bordo.
+Se compaiono aloni o grana, riduci l’intervento. Undo annulla l’ultima modifica
+applicata. AI e Wiener sono due metodi alternativi di deconvoluzione. Parti
+da valori bassi e confrontali sullo stesso stack. Wiener usa decimi di pixel.
+Per il rumore scegli Neural o Classic denoise con moderazione per conservare
+i dettagli. Premi Apply e attendi la fine del calcolo.
+
+4. Galleria preset e LUT
+In Preset Gallery scegli Jupiter (LUT Cassini), Saturn (profilo Cassini) o
+Mars (profilo Hubble). Imposta Strength e premi Apply selected look. Parti
+da 50%, confronta con 100% e rifinisci con LUT amount e Apply. A 200% si
+raddoppia la differenza cromatica prima del limite di gamma.
+
+Color Only mantiene le regolazioni di dettaglio già applicate. Senza spunta
+(All Processing) i look integrati ripartono dallo stack e un preset personale
+richiama anche dettagli, deconvoluzione e denoise. Neutral · No Color con
+Color Only rimuove il colore applicato lasciando le altre regolazioni.
+Senza spunta azzera l’intera elaborazione, come Reset.
+
+Per creare una LUT imposta Temperature, Tint, Saturation e Vibrance. Create
+.cube from color sliders genera una griglia 17³ solo da questi quattro cursori,
+escludendo il riferimento planetario e i dettagli. Prima di provarla usa
+Neutral con Color Only, poi Select .cube. Evita così una doppia correzione.
+Non è prevista l’estrazione da una foto. Usa percorsi locali con caratteri ASCII.
+
+Dopo Apply usa Save preset per creare un file .ppwin. Per aggiornarlo salvalo
+con lo stesso nome e conferma la sostituzione. Per richiamarlo scegli Strength
+e Color Only o All Processing prima di Load preset. I preset personali rimangono
+file separati dalla galleria integrata. Conserva le LUT nella posizione originale.
+
+5. Salvataggio
+Dopo Apply, Save project conserva stack e regolazioni in .pswin. Riapri con
+Open project. Mantieni le LUT personalizzate nel percorso originale. Export
+TIFF produce un RGB a 16 bit per canale delle dimensioni dello stack.
+
+Questa anteprima usa formati Windows propri. Rispetto al Mac mancano la curva
+interattiva della qualità, il drizzle, le maschere e il ritaglio. Prova su PC
+con copie dei dati e confronta bordo, colori e TIFF a piena risoluzione.

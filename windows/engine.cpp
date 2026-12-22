@@ -55,7 +55,17 @@ API const char* process(int w,int h,uint16_t*in,int*v,const char*lut,uint16_t*ou
         s.denoiseMode=v[5]?finish::DenoiseMode::Neural:finish::DenoiseMode::Classical;
         s.denoiseAmount=v[5]+v[6];
         s.temperature=v[7]*.01f;s.tint=v[8]*.01f;s.saturation=v[9]*.01f;s.vibrance=v[10]*.01f;
-        if(v[11]){s.colorReference=colorref::loadCube(lut);s.colorReferencePercent=v[11];}
+        if(v[11]){
+            auto name=std::filesystem::path(lut).filename();
+            if(name=="Mars.txt"||name=="Saturn.txt"){
+                auto look=std::make_shared<colorref::Look>();
+                std::ifstream file(lut);
+                for(auto& row:look->palette)for(auto& x:row)
+                    if(!(file>>x)||!std::isfinite(x))throw std::runtime_error("Invalid color profile.");
+                s.colorReference=look;
+            }else s.colorReference=colorref::loadCube(lut);
+            s.colorReferencePercent=v[11];
+        }
         if(v[3]&&!finish::allowDeblur(raw,disk))throw std::runtime_error("AI unavailable at this size.");
         if(s.denoiseAmount&&!finish::allowDenoise(raw))throw std::runtime_error("Denoise limited to 2.4 MP.");
         auto r=finish::Pipeline(raw,disk).render(s);
