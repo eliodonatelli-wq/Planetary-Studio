@@ -44,6 +44,7 @@ class Pipeline {
     quality::Frame disk;
     std::shared_ptr<const colorref::Look> cachedReference;
     int cachedReferencePercent=0;
+    float cachedReferenceTemperature=0, cachedReferenceTint=0;
     std::optional<stack::Result> referenceImage;
     std::unique_ptr<Pipeline> referencePipeline;
 
@@ -135,14 +136,23 @@ public:
     stack::Result render(Settings t,ColorView mode=ColorView::Normal){
         const int colorPercent=std::clamp(t.colorReferencePercent,0,200);
         if(t.colorReference&&colorPercent>0){
-            if(!referencePipeline||cachedReference!=t.colorReference||cachedReferencePercent!=colorPercent){
-                auto next=colorref::apply(raw,disk,*t.colorReference,colorPercent);
+            if(!referencePipeline||cachedReference!=t.colorReference||cachedReferencePercent!=colorPercent||cachedReferenceTemperature!=t.temperature||cachedReferenceTint!=t.tint){
+                auto balanced=raw;
+                if(t.temperature!=0||t.tint!=0){
+                    const Balance wb(t.temperature,t.tint);
+                    for(size_t j=0;j<balanced.pixels.size();j+=3){
+                        std::array<uint16_t,3> pixel{balanced.pixels[j],balanced.pixels[j+1],balanced.pixels[j+2]};
+                        wb.apply(pixel);
+                        for(int c=0;c<3;c++)balanced.pixels[j+c]=pixel[c];
+                    }
+                }
+                auto next=colorref::apply(balanced,disk,*t.colorReference,colorPercent);
                 referencePipeline.reset();
                 referenceImage=std::move(next);
                 referencePipeline=std::make_unique<Pipeline>(*referenceImage,disk);
-                cachedReference=t.colorReference;cachedReferencePercent=colorPercent;
+                cachedReference=t.colorReference;cachedReferencePercent=colorPercent;cachedReferenceTemperature=t.temperature;cachedReferenceTint=t.tint;
             }
-            t.colorReference.reset();t.colorReferencePercent=0;
+            t.colorReference.reset();t.colorReferencePercent=0;t.temperature=0;t.tint=0;
             return referencePipeline->render(std::move(t),mode);
         }
         const int mix=std::clamp(t.deconvolutionMixPercent,0,100);

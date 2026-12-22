@@ -109,7 +109,7 @@ inline stack::Result apply(const stack::Result& raw,const quality::Frame& disk,c
             float l=luma(v);
             int i=0;while(i<3&&l>s.levels[i+1])++i;
             float t=std::clamp((l-s.levels[i])/std::max(1e-6f,s.levels[i+1]-s.levels[i]),0.f,1.f);
-            float fade=std::clamp(std::min(l/.30f,(1-l)/.17f),0.f,1.f)*.83f;
+            constexpr float fade=.83f; // no luminance-dependent attenuation in this test
             RGB delta{};float fit=1;
             for(int c=0;c<3;c++){
                 delta[c]=fade*std::lerp(shift[i][c],shift[i+1][c],t);

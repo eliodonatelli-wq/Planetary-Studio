@@ -1,6 +1,8 @@
 #include "engine.cpp"
 #include <iostream>
+#include "color_tests.hpp"
 int main(){
+    colorTests();
     std::vector<uint16_t> in(96*96*3),out(in.size());
     for(int y=0;y<96;y++)for(int x=0;x<96;x++)
         if((x-48)*(x-48)+(y-48)*(y-48)<900)

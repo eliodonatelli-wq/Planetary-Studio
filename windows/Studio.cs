@@ -392,8 +392,8 @@ partial class Studio : Window {
         await Look(0);
         if(current.values[0]!=60||Math.Abs(current.curves[0][3]-.24)>.00001)throw new Exception("Color Only curves");
         strength.Value=100;colorOnly.IsChecked=false;
-        // Aggregate reference on this fixture from the build 9 C++ pipeline with Apple Accelerate.
-        long[] mac={346300175,328287539,303153958,331933597,315474052,312350340,318510006,283975596,287968643,280630785};
+        // Aggregate reference on this fixture from the build 10 color pipeline with Apple Accelerate.
+        long[] mac={346300175,334353089,308481143,335531895,321471921,324442910,323125513,290944074,274018907,280630785};
         for(int i=0;i<factory.Length;i++){
             await Look(i);
             Save("recipe.ppwin",false);
