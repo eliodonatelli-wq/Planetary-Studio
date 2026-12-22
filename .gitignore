@@ -1,0 +1,13 @@
+*.app/
+build/
+*.ser
+*.avi
+*.mov
+*.fit
+*.fits
+*.tif
+*.tiff
+*.log
+*.zip
+.DS_Store
+__pycache__/
