@@ -2,6 +2,7 @@
 #include <numeric>
 #include <functional>
 #include "FinishPipeline.hpp"
+#include "Orientation.hpp"
 using namespace planetary;
 #ifdef _WIN32
 #define API extern "C" __declspec(dllexport)
@@ -17,14 +18,17 @@ template<class F> const char* checked(F f){
     try{f();return nullptr;}
     catch(const std::exception&e){message=e.what();return message.c_str();}
 }
-API const char* analyze(const wchar_t*path,int percent,int*info,uint16_t*out){
+API const char* analyze(const wchar_t*path,int percent,int*info,uint16_t*out,float scale,float fraction,int local,float*scores){
     return checked([&]{
         Source reader{std::filesystem::path(path)};
         auto&m=reader.metadata();
         if(m.width<16||m.height<16||uint64_t(m.width)*m.height>8000000)
             throw std::runtime_error("Expected 16 px minimum and 8 MP maximum.");
-        if(!out){info[0]=m.width;info[1]=m.height;return;}
-        if(info[0]!=m.width||info[1]!=m.height)throw std::runtime_error("Source dimensions changed.");
+        if(scale!=1.f&&(uint64_t(m.width)*m.height>2500000||local))
+            throw std::runtime_error("Drizzle requires global alignment and at most 2.5 MP.");
+        int w=int(std::lround(m.width*scale)),h=int(std::lround(m.height*scale));
+        if(!out){info[0]=w;info[1]=h;return;}
+        if(info[0]!=w||info[1]!=h)throw std::runtime_error("Source dimensions changed.");
         quality::Analyzer q(m);
         std::vector<uint8_t> buf(m.frame_bytes);
         std::vector<quality::Frame> rank;
@@ -36,7 +40,8 @@ API const char* analyze(const wchar_t*path,int percent,int*info,uint16_t*out){
         if(rank.empty())throw std::runtime_error("No complete planetary disk found.");
         std::stable_sort(rank.begin(),rank.end(),[](auto&a,auto&b){return a.score>b.score;});
         size_t count=std::max<size_t>(1,rank.size()*percent/100);
-        auto r=stack::run(reader,rank,count,std::atomic_bool(false),[](auto,auto){});
+        auto r=stack::run(reader,rank,count,std::atomic_bool(false),[](auto,auto){},local!=0,scale,fraction);
+        for(int i=0;i<256;i++)scores[i]=float(rank[i*(rank.size()-1)/255].score/std::max(1e-20,rank.front().score));
         std::copy(r.pixels.begin(),r.pixels.end(),out);
         info[2]=count;info[3]=rank.size();info[4]=m.frame_count;
     });
@@ -59,7 +64,7 @@ API const char* table(int channel,float* points,int length,float* samples){
         std::copy(values.begin(),values.end(),samples);
     });
 }
-API const char* process(int w,int h,uint16_t*in,int*v,const char*lut,uint16_t*out,const float*params=nullptr){
+API const char* process(int w,int h,uint16_t*in,int*v,const char*lut,uint16_t*out,const float*params=nullptr,int*dims=nullptr){
     return checked([&]{
         stack::Result raw{w,h,1,{in,in+size_t(w)*h*3}};
         ser::Metadata m{};m.width=w;m.height=h;m.channels=3;m.bit_depth=16;
@@ -87,6 +92,19 @@ API const char* process(int w,int h,uint16_t*in,int*v,const char*lut,uint16_t*ou
         s.denoiseMode=v[5]?finish::DenoiseMode::Neural:finish::DenoiseMode::Classical;
         s.denoiseAmount=v[5]+v[6];
         s.temperature=v[7]*.01f;s.tint=v[8]*.01f;s.saturation=v[9]*.01f;s.vibrance=v[10]*.01f;
+        if(params&&dims){
+            auto a=params+243;
+            if(a[2]>0&&a[3]>0)s.mask={a[0]*w,a[1]*h,a[2]*w,a[3]*h,a[4]*.0174532925199433};
+            s.feather=a[5]/100;
+            for(int i=0;i<3;i++){
+                s.bandRadius[i]=a[12+i]*.01f;s.bandCenter[i]=a[15+i]*.01f;
+                s.gaussianSharp[i]=a[18+i]*.01f;
+            }
+            s.fineNoise=a[21]*.01f;s.mediumNoise=a[22]*.01f;s.coarseNoise=a[23]*.01f;
+            s.finishAmount=a[24]*.01f;s.finishMasking=a[25]*.01f;
+            s.limbProtection=a[26]*.01f;s.deconvolutionMixPercent=int(a[27]);
+            s.gaussianBands=!a[28];
+        }
         if(v[11]){
             auto name=std::filesystem::path(lut).filename();
             if(name=="Embedded"&&params){
@@ -105,6 +123,11 @@ API const char* process(int w,int h,uint16_t*in,int*v,const char*lut,uint16_t*ou
         if(v[3]&&!finish::allowDeblur(raw,disk))throw std::runtime_error("AI unavailable at this size.");
         if(s.denoiseAmount&&!finish::allowDenoise(raw))throw std::runtime_error("Denoise limited to 2.4 MP.");
         auto r=finish::Pipeline(raw,disk).render(s);
+        if(params&&dims){
+            auto a=params+243;
+            r=stack::oriented(std::move(r),{a[6],a[7],a[8],a[9],a[8]>a[6]&&a[9]>a[7]},a[10]!=0,a[11]!=0);
+            dims[0]=r.w;dims[1]=r.h;
+        }
         std::copy(r.pixels.begin(),r.pixels.end(),out);
     });
 }

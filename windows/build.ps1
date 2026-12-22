@@ -9,6 +9,6 @@ if ($LASTEXITCODE) {throw 'Compare'}
 .\compare.exe
 if ($LASTEXITCODE) {throw 'Filter comparison'}
 $fx = "$env:windir\Microsoft.NET\Framework64\v4.0.30319"
-& "$fx\csc.exe" /nologo /target:winexe /platform:x64 /out:package\PlanetaryStudio.exe /r:"$fx\WPF\PresentationFramework.dll" /r:"$fx\WPF\PresentationCore.dll" /r:"$fx\WPF\WindowsBase.dll" /r:System.Xaml.dll windows\Studio.cs windows\Curves.cs windows\Factory.cs
+& "$fx\csc.exe" /nologo /target:winexe /platform:x64 /out:package\PlanetaryStudio.exe /r:"$fx\WPF\PresentationFramework.dll" /r:"$fx\WPF\PresentationCore.dll" /r:"$fx\WPF\WindowsBase.dll" /r:System.Xaml.dll windows\Studio.cs windows\Curves.cs windows\Factory.cs windows\Tools.cs
 if ($LASTEXITCODE) {throw 'UI'}
 Copy-Item release_rc_build9\palettes\*, release_rc_build9\SOURCES.md, windows\README.md, windows\Guida-rapida.txt package

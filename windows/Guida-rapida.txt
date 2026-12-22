@@ -10,6 +10,12 @@ Prima di aprire il file scegli Best valid frames. Prova il 30–50% come punto
 di partenza. Open + stack apre il SER, scarta i dischi mancanti o tagliati,
 ordina i frame per qualità, allinea e combina i migliori. Leggi in basso quanti
 sono stati usati. Per cambiare percentuale riapri il SER dopo aver salvato.
+Il grafico ordina i frame validi dal migliore al peggiore. Clicca sul
+grafico per spostare il limite giallo e usa Restack from source dopo aver
+salvato le modifiche. A 1× puoi attivare Local alignment. Drizzle 1,5× e 2×
+richiede allineamento globale, sorgente entro 2,5 MP e risultato entro 8 MP.
+Regola Pixfrac prima di aprire o ricalcolare. Il progetto incorpora lo stack
+e non la registrazione originale. Per riclassificare riapri il SER.
 Puoi anche aprire una foto o un video compatibile con i codec di Windows.
 
 3. Dettagli
@@ -55,11 +61,18 @@ con lo stesso nome e conferma la sostituzione. Per richiamarlo scegli Strength
 e Color Only o All Processing prima di Load preset. I preset personali rimangono
 file separati dalla galleria integrata. Conserva le LUT nella posizione originale.
 
-6. Salvataggio
-Dopo Apply, Save project conserva stack e regolazioni in .pswin. Riapri con
-Open project. Mantieni le LUT personalizzate nel percorso originale. Export
-TIFF produce un RGB a 16 bit per canale delle dimensioni dello stack.
+6. Maschera e ritaglio
+Draw detail mask apre lo stack originale. Trascina per definire un’ellisse
+di dettaglio e rilascia per applicarla. Regola angolo e Feather con Apply.
+Draw crop applica un rettangolo sullo stack originale prima dei ribaltamenti.
+Clear mask e Clear crop rimuovono le rispettive aree. Le modifiche sono
+reversibili con Undo. Detail and Finish offre raggio, centro, sharp, rumore
+per banda, protezione del bordo, finitura e mix Wiener. Classic wavelets
+seleziona le bande classiche al posto delle gaussiane.
 
-Questa anteprima usa formati Windows propri. Rispetto al Mac mancano la curva
-interattiva della qualità, il drizzle, le maschere e il ritaglio. Prova su PC
-con copie dei dati e confronta bordo, colori e TIFF a piena risoluzione.
+7. Salvataggio
+Dopo Apply, Save project conserva stack e regolazioni in .pswin. Riapri con
+Open project. Export TIFF produce RGB a 16 bit per canale con le dimensioni
+dello stack elaborato o del ritaglio. La versione legge anche i progetti e
+preset delle anteprime Windows precedenti. Salva con un nuovo nome per
+conservarli. I documenti Mac non sono intercambiabili con quelli Windows.
