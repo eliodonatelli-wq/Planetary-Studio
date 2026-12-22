@@ -1,6 +1,6 @@
 # Planetary Studio
 
-Private source repository for Elio Donatelli's planetary astrophotography application.
+Source repository for Elio Donatelli's planetary astrophotography application.
 
 ## Baseline
 
