@@ -60,7 +60,7 @@ partial class Studio {
         black=ControlFor("Black point (0.1%)",0,120,0);
         classic=Toggle("Classic wavelets");
         string[] options={"Fine radius","Medium radius","Coarse radius","Fine center","Medium center","Coarse center","Fine sharp (0.01)","Medium sharp (0.01)","Coarse sharp (0.01)","Fine noise","Medium noise","Coarse noise","Final sharpening","Final masking","Limb protection","Wiener mix"};
-        for(int i=12;i<=27;i++)control[i]=ControlFor(options[i-12],lower[i],upper[i],current.tools[i]);
+        for(int i=12;i<=27;i++)control[i]=ControlFor(options[i-12],lower[i],upper[i],(int)current.tools[i]);
     }
     void SyncTools(){
         for(int i=0;i<29;i++)if(control[i]!=null)control[i].Value=current.tools[i];
