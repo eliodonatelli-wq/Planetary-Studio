@@ -29,14 +29,21 @@ partial class Studio {
     }
     ComboBox target=new ComboBox{ItemsSource=new[]{"Planet / Disk","Lunar Surface"},SelectedIndex=0};
     ComboBox bayer=new ComboBox{ItemsSource=new[]{"Bayer: Auto","Bayer: Mono","Bayer: RGGB","Bayer: GRBG","Bayer: GBRG","Bayer: BGGR"},SelectedIndex=0};
+    void BrowseRank(double x){
+        if(seq==null)return;
+        int n=1+(int)Math.Round(Math.Max(0,Math.Min(1,x/255))*(seq.first.valid-1));
+        int f=Array.IndexOf(seq.order,n)+1;
+        if(f>0){if(frameIndex.Value==f)ShowIndex();else frameIndex.Value=f;}
+    }
     void QualityPanel(){
+        control[4].ValueChanged+=delegate{if(maskShape!=null)maskShape.RenderTransform=new RotateTransform(control[4].Value,maskShape.Width/2,maskShape.Height/2);};
         target.SelectionChanged+=delegate{
             bool planet=target.SelectedIndex==0;
             if(!planet){autoPick.IsChecked=false;alignment.IsChecked=false;drizzle.SelectedIndex=0;}
             autoPick.IsEnabled=alignment.IsEnabled=drizzle.IsEnabled=pixfrac.IsEnabled=planet;
         };
         percent.ValueChanged+=delegate{Plot();};
-        quality.MouseLeftButtonDown+=delegate(object o,System.Windows.Input.MouseButtonEventArgs e){percent.Value=e.GetPosition(quality).X*100/255;};
+        quality.MouseLeftButtonDown+=delegate(object o,System.Windows.Input.MouseButtonEventArgs e){BrowseRank(e.GetPosition(quality).X);};
     }
     static int[] lower={0,0,0,0,-180,0,0,0,0,0,0,0,50,50,50,-75,-75,-75,1,1,1,0,0,0,0,0,0,0,0};
     static int[] upper={1,1,1,1,180,65,1,1,1,1,1,1,175,175,175,75,75,75,100,100,100,100,100,100,100,100,100,100,1};
@@ -57,13 +64,14 @@ partial class Studio {
         for(int i=1;i<22;i++)s.extra[i]=(float)mixer[i].Value/100;
         s.extra[0]=(float)black.Value/10;
     }
+    Shape maskShape;
     Grid region;
     float[] rect;
     bool ellipse;
-    Button applyCrop;
+    Button applyCrop,cropButton;
     void CancelRegion(){
         if(region!=null)viewport.Children.Remove(region);
-        region=null;rect=null;applyMask.IsEnabled=false;applyCrop.Visibility=Visibility.Collapsed;
+        maskShape=null;cropButton.Content="Crop…";region=null;rect=null;applyMask.IsEnabled=false;applyCrop.Visibility=Visibility.Collapsed;
     }
     Task ClearRegion(bool mask){
         CancelRegion();var s=Read();Array.Clear(s.tools,mask?0:6,4);return Render(raw,s,true);
@@ -75,7 +83,7 @@ partial class Studio {
     void BeginRegion(bool mask){
         if(raw==null)return;
         if(region!=null){CancelRegion();return;}
-        ellipse=mask;
+        ellipse=mask;if(!mask)cropButton.Content="Cancel Crop";
         applyCrop.Visibility=mask?Visibility.Collapsed:Visibility.Visible;
         region=new Grid{Background=Brushes.Black};viewport.Children.Add(region);
         var canvas=new Canvas{Width=raw.w,Height=raw.h,ClipToBounds=true,Background=new ImageBrush(raw.Bitmap(raw.pixels))};
@@ -86,16 +94,39 @@ partial class Studio {
         canvas.Children.Add(border);
         var s=Read();
         Point start=new Point();
+        double ox=0,oy=0,ow=0,oh=0;bool move=false,lockX=false,lockY=false;
+        border.Fill=Brushes.Transparent;
+        border.StrokeThickness=Math.Max(.75,2*w/Math.Max(1,viewport.ActualWidth));
+        Action<double,double,double,double> set=(x,y,width,height)=>{
+            Canvas.SetLeft(border,x);Canvas.SetTop(border,y);border.Width=width;border.Height=height;
+        };
+        if(!mask&&s.tools[8]>s.tools[6])set(s.tools[6]*w,s.tools[7]*h,(s.tools[8]-s.tools[6])*w,(s.tools[9]-s.tools[7])*h);
+        else set(0,0,0,0);
+        if(mask)maskShape=border;
+
+
         canvas.MouseLeftButtonDown+=delegate(object sender,System.Windows.Input.MouseButtonEventArgs e){
-            start=e.GetPosition(canvas);canvas.CaptureMouse();
+            start=e.GetPosition(canvas);canvas.CaptureMouse();move=false;
+            ox=Canvas.GetLeft(border);oy=Canvas.GetTop(border);ow=border.Width;oh=border.Height;
+            if(!mask&&ow>0&&oh>0){
+                double tol=Math.Max(2,8*w/Math.Max(1,viewport.ActualWidth));
+                bool left=Math.Abs(start.X-ox)<tol,right=Math.Abs(start.X-ox-ow)<tol,top=Math.Abs(start.Y-oy)<tol,bottom=Math.Abs(start.Y-oy-oh)<tol;
+                if(start.X>=ox-tol&&start.X<=ox+ow+tol&&start.Y>=oy-tol&&start.Y<=oy+oh+tol){
+                    move=!(left||right||top||bottom);
+                    if(!move)start=new Point(left?ox+ow:ox,top?oy+oh:oy);
+                    lockX=!left&&!right;lockY=!top&&!bottom;
+                }else lockX=lockY=false;
+            }
         };
         canvas.MouseMove+=delegate(object sender,System.Windows.Input.MouseEventArgs e){
             if(!canvas.IsMouseCaptured)return;
             var p=e.GetPosition(canvas);
             double x=Math.Max(0,Math.Min(p.X,w)),y=Math.Max(0,Math.Min(p.Y,h));
+            if(move){set(Math.Max(0,Math.Min(w-ow,ox+x-start.X)),Math.Max(0,Math.Min(h-oh,oy+y-start.Y)),ow,oh);return;}
+            if(lockX)x=ox+ow;if(lockY)y=oy+oh;
             Canvas.SetLeft(border,Math.Min(start.X,x));Canvas.SetTop(border,Math.Min(start.Y,y));
             border.Width=Math.Abs(x-start.X);border.Height=Math.Abs(y-start.Y);
-            if(mask)border.RenderTransform=new RotateTransform(s.tools[4],border.Width/2,border.Height/2);
+            if(mask)border.RenderTransform=new RotateTransform(control[4].Value,border.Width/2,border.Height/2);
         };
         canvas.MouseLeftButtonUp+=delegate{
             canvas.ReleaseMouseCapture();

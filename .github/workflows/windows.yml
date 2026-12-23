@@ -2,12 +2,12 @@ name: Windows preview
 on:
   workflow_dispatch:
   push:
-    branches: [windows-rc13-slate]
+    branches: [windows-rc13-common]
 permissions:
   contents: read
 jobs:
   preview:
-    if: github.repository == 'eliodonatelli-wq/Planetary-Studio' && github.ref == 'refs/heads/windows-rc13-slate' && (github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'Run Windows preview manually')
+    if: github.repository == 'eliodonatelli-wq/Planetary-Studio' && github.ref == 'refs/heads/windows-rc13-common' && (github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'Run Windows preview manually')
     runs-on: windows-2022
     timeout-minutes: 12
     steps:
@@ -48,5 +48,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: Windows-UI-smoke
-          path: figures/*.png
+          path: |
+            figures/*.png
+            roundtrip.psproj
+            embedded.psproj
+            layers.psproj
           retention-days: 7

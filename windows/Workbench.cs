@@ -128,21 +128,23 @@ partial class Studio {
 </ResourceDictionary>"));
     }
     Task ImportDialog(){
-        var file=Pick("SER, video or image|*.ser;*.avi;*.mp4;*.mov;*.wmv;*.m4v;*.tif;*.tiff;*.png;*.jpg;*.jpeg;*.bmp",false);
+        var file=Pick("SER, video or image|*.ser;*.avi;*.mp4;*.mov;*.wmv;*.m4v;*.tif;*.tiff;*.png;*.jpg;*.jpeg;*.bmp;*.fit;*.fits;*.fts",false);
         return file==null?Task.FromResult(0):Import(file);
     }
     Task Output(bool stack){
-        var p=Pick(stack?"TIFF|*.tif":"TIFF 16-bit|*.tif|PNG 16-bit|*.png|FITS 16-bit|*.fits|JPEG|*.jpg",true);
+        var p=Pick("TIFF 16-bit|*.tif|PNG 16-bit|*.png|FITS 16-bit|*.fits|JPEG|*.jpg",true);
         if(p!=null){
             if(stack){
-                var t=new TiffBitmapEncoder{Compression=TiffCompressOption.None};
+                string ext=System.IO.Path.GetExtension(p).ToLowerInvariant();
+                if(ext==".fits"){Check(writeFits(p,raw.w,raw.h,raw.count,raw.pixels));return Task.FromResult(0);}
+                BitmapEncoder t=ext==".png"?(BitmapEncoder)new PngBitmapEncoder():ext==".jpg"?(BitmapEncoder)new JpegBitmapEncoder{QualityLevel=95}:new TiffBitmapEncoder{Compression=TiffCompressOption.None};
                 t.Frames.Add(BitmapFrame.Create(raw.Bitmap(raw.pixels)));using(var f=File.Create(p))t.Save(f);
             }else Export(p);
         }
         return Task.FromResult(0);
     }
     Task SaveProject(bool ask){
-        string p=ask||projectPath==null?Pick("Planetary Studio|*.pswin",true):projectPath;
+        string p=ask||projectPath==null?Pick("Planetary Studio|*.psproj",true):projectPath;
         if(p!=null){Save(p,true);projectPath=p;}
         return Task.FromResult(0);
     }
@@ -208,7 +210,7 @@ partial class Studio {
         var menu=new Menu{Background=slate,Foreground=white};
         var file=new MenuItem{Header="_File"};var edit=new MenuItem{Header="_Edit"};var view=new MenuItem{Header="_View"};
         menu.Items.Add(file);menu.Items.Add(edit);menu.Items.Add(view);
-        MenuAction(file,"Open Project…",async delegate{string p=Pick("Planetary Studio|*.pswin",false);if(p!=null){await Load(p,true);Forget();projectPath=p;Reflect();}},"Ctrl+O");
+        MenuAction(file,"Open Project…",async delegate{string p=Pick("Planetary Studio|*.psproj;*.pswin",false);if(p!=null){await Load(p,true);Forget();projectPath=p.EndsWith(".pswin",StringComparison.OrdinalIgnoreCase)?null:p;Reflect();}},"Ctrl+O");
         MenuAction(file,"Import…",ImportDialog,"Ctrl+Shift+O");
         MenuAction(file,"Save Project…",()=>SaveProject(false),"Ctrl+S");
         MenuAction(file,"Save Project As…",()=>SaveProject(true),"Ctrl+Alt+S");
@@ -234,9 +236,10 @@ partial class Studio {
         before.Click+=delegate{if(raw!=null){bool after=preview.Source==rendered;preview.Source=after?raw.Bitmap(raw.pixels):rendered;if(editor!=null)editor.Surface.Visibility=after?Visibility.Hidden:Visibility.Visible;before.Content=after?"Show After":"Show Before";}};
         showFrame=Btn("Show Frame",delegate{if(frameMode){if(editor!=null)editor.Surface.Visibility=Visibility.Visible;preview.Source=rendered;frameMode=false;Info();}else ShowIndex();});
         flipX.Content="Flip H";flipY.Content="Flip V";flipX.VerticalAlignment=flipY.VerticalAlignment=VerticalAlignment.Center;
+        cropButton=Btn("Crop…",()=>BeginRegion(false));
         resetCrop=Do("Reset Crop",()=>ClearRegion(false));
         applyCrop=Do("Apply Crop",FinishRegion);applyCrop.Visibility=Visibility.Collapsed;
-        var strip=Card(Row(26,"104 106 69 96 65 65 86 83 * 168",showFrame,before,Btn("Crop…",()=>BeginRegion(false)),resetCrop,flipX,flipY,Btn("Presets…",()=>Float("Processing Presets")),Do("Reset All",()=>Render(raw,new State(),true)),applyCrop,Do("Export Image…",()=>Output(false),"#284E62")));
+        var strip=Card(Row(26,"104 106 69 96 65 65 86 83 * 168",showFrame,before,cropButton,resetCrop,flipX,flipY,Btn("Presets…",()=>Float("Processing Presets")),Do("Reset All",()=>Render(raw,new State(),true)),applyCrop,Do("Export Image…",()=>Output(false),"#284E62")));
         strip.Margin=new Thickness(16,4,16,9);lower.Children.Add(strip);
         var cards=new UniformGrid{Columns=4,Rows=1,Height=342,Margin=new Thickness(10,0,10,0)};lower.Children.Add(cards);
         var a=Box("Input & Stack",bayer);var q=Box("Quality & Selection");var d=Box("Detail");var c=Box("Color");

@@ -87,6 +87,67 @@ API const char* analyze(const wchar_t*path,int percent,int*info,uint16_t*out,flo
         info[5]=int(m.channels);info[6]=int(m.color);info[2]=int(r.count);info[3]=rank.size();info[4]=m.frame_count;
     });
 }
+#include <map>
+// RC13 StillImage.inc primary FITS decoder, with a wide path and Windows frame budget.
+static planetary::stack::Result decodeStillFITS(const wchar_t *path){
+    std::ifstream in(path,std::ios::binary);
+    if(!in)throw std::runtime_error("Cannot read FITS.");
+    std::map<std::string,std::string> cards;char row[80];size_t offset=0;bool end=false;
+    while(offset<1024*1024&&in.read(row,sizeof row)){
+        offset+=80;
+        std::string key(row,8);key.erase(key.find_last_not_of(' ')+1);
+        if(key=="END"){end=true;break;}
+        if(row[8]=='=')cards[key]=std::string(row+10,70);
+    }
+    if(!end||!cards.count("SIMPLE")||cards["SIMPLE"].find_first_not_of(' ')==std::string::npos||cards["SIMPLE"][cards["SIMPLE"].find_first_not_of(' ')]!='T')
+        throw std::runtime_error("Expected a standard primary FITS image.");
+    auto num=[&](const char *name,double def){
+        if(!cards.count(name))return def;
+        auto s=cards[name];std::replace(s.begin(),s.end(),'D','E');
+        return std::stod(s);
+    };
+    const double dims=num("NAXIS",0),w=num("NAXIS1",0),h=num("NAXIS2",0),bits=num("BITPIX",0);
+    const int planes=dims==2?1:dims==3&&num("NAXIS3",0)==3?3:0;
+    if(!(w>=2&&h>=2&&w*h<=8000000&&std::floor(w)==w&&std::floor(h)==h&&planes&&(bits==8||bits==16||bits==-32)))
+        throw std::runtime_error("Use a mono or RGB FITS (8-bit, 16-bit or float, max. 8 MP).");
+    const auto scale=num("BSCALE",1),zero=num("BZERO",0);
+    if(!std::isfinite(scale)||!std::isfinite(zero))throw std::runtime_error("Invalid FITS scaling.");
+    if(bits==-32&&(scale!=1||zero!=0))throw std::runtime_error("Use normalized floating-point FITS, or export a 16-bit TIFF.");
+    if(bits==16&&(scale!=1||(zero!=0&&zero!=32768)))throw std::runtime_error("Use standard 16-bit FITS or export a 16-bit TIFF.");
+    in.seekg((offset+2879)/2880*2880);
+    planetary::stack::Result out{int(w),int(h),1};
+    const int bytes=std::abs(int(bits))/8;
+    const size_t area=size_t(out.w)*out.h;
+    out.pixels.resize(area*3);
+    std::vector<uint8_t> data(area*bytes);
+    for(int c=0;c<planes;c++){
+        if(!in.read(reinterpret_cast<char*>(data.data()),data.size()))throw std::runtime_error("Incomplete FITS image.");
+        for(int y=0;y<out.h;y++)for(int x=0;x<out.w;x++){
+            size_t j=(size_t(y)*out.w+x)*bytes;uint32_t word=0;
+            for(int b=0;b<bytes;b++)word=(word<<8)|data[j+b];
+            double v=0;
+            if(bits==8)v=(word*scale+zero)/255.;
+            else if(bits==16)v=(double(int(word)-(word>=32768?65536:0))+(zero==0?0:32768))/65535.;
+            else {
+                float f=0;std::memcpy(&f,&word,4);v=std::isfinite(f)?f:0;
+            }
+            uint16_t q=uint16_t(std::lround(std::clamp(v,0.,1.)*65535.));
+            const auto idx=(size_t(out.h-1-y)*out.w+x)*3;
+            if(planes==1)out.pixels[idx]=out.pixels[idx+1]=out.pixels[idx+2]=q;
+            else out.pixels[idx+c]=q;
+        }
+    }
+    return out;
+}
+
+API const char* readFits(const wchar_t* path,int* dims,uint16_t* pixels){
+    return checked([&]{
+        auto f=decodeStillFITS(path);
+        if(!pixels){dims[0]=f.w;dims[1]=f.h;return;}
+        if(f.w!=dims[0]||f.h!=dims[1])throw std::runtime_error("Image changed");
+        std::copy(f.pixels.begin(),f.pixels.end(),pixels);
+    });
+}
 API const char* writeFits(const wchar_t*path,int w,int h,int count,uint16_t*data){
     return checked([&]{
         auto bytes=planetary::file::fits({w,h,size_t(count),{data,data+size_t(w)*h*3}});
@@ -129,14 +190,20 @@ API const char* table(int channel,float* points,int length,float* samples){
     });
 }
 API const char* process(int w,int h,uint16_t*in,int*v,const char*lut,uint16_t*out,const float*params=nullptr,int*dims=nullptr,
-    const float* layers=nullptr,int count=0,const uint8_t* masks=nullptr,int length=0,int active=0,int view=0){
+    const float* layers=nullptr,int count=0,const uint8_t* masks=nullptr,int length=0,int active=0,int view=0,double* geometry=nullptr){
     return checked([&]{
         stack::Result raw{w,h,1,{in,in+size_t(w)*h*3}};
+        quality::Frame disk{};
+        if(geometry&&geometry[2]>0&&geometry[3]>0){
+            disk={0,quality::Flag::valid,0,geometry[0],geometry[1],geometry[2],geometry[3]};
+        }else{
         ser::Metadata m{};m.width=w;m.height=h;m.channels=3;m.bit_depth=16;
         std::vector<uint8_t> bytes(raw.pixels.size()*2);
         memcpy(bytes.data(),in,bytes.size());
-        auto disk=quality::Analyzer(m)(0,bytes);
+        disk=quality::Analyzer(m)(0,bytes);
         if(disk.flag!=quality::Flag::valid)disk={0,quality::Flag::valid,0,w*.5,h*.5,w*.5,h*.5};
+            if(geometry){geometry[0]=disk.cx;geometry[1]=disk.cy;geometry[2]=disk.rx;geometry[3]=disk.ry;}
+        }
         finish::Settings s;
         if(params){
             s.blackPoint=params[0]/100.f;

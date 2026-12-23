@@ -48,6 +48,15 @@ partial class Studio {
         foreach(var w in tools.Values)w.Hide();editor.Close();
     }
     async Task Smoke13(){
+        await Load("windows/synthetic.psproj",true);
+        Assert13(raw.count==22&&current.layers[0].alpha[255]==255&&current.tools[10]==1&&current.lut=="Embedded"&&rendered.PixelWidth==48,"Apple binary project crop, brush, palette");
+        var original=result;Save("roundtrip.psproj",true);await Load("roundtrip.psproj",true);
+        Assert13(original.SequenceEqual(result),"Shared project RGB round trip");
+        Zoom(0);
+        foreach(int bits in new[]{8,16,32})foreach(int channelsCount in new[]{1,3}){
+            var fits=Frame.Open("test"+bits+"-"+channelsCount+".fit",100);
+            Assert13(fits.w==24&&fits.h==16&&fits.pixels[0]>fits.pixels[15*24*3]&&(channelsCount==1?fits.pixels[0]==fits.pixels[2]:fits.pixels[0]<fits.pixels[2]),"FITS "+bits+" planes "+channelsCount);
+        }
         Width=1216;Height=1054;
         bayer.SelectedIndex=2;await Open("test.ser",50);
         Assert13(raw.note.Contains("RGGB")&&raw.valid==6,"SER Bayer RGGB override");
@@ -78,6 +87,8 @@ partial class Studio {
         }
         await Import("Jupiter.ser");frameIndex.Value=3;percent.Value=50;
         Assert13(seq.order.Length==12&&frameBox.Text=="3"&&frameMode,"Import, rank and browse before stack");
+        int keep=Kept();BrowseRank(255);Assert13(seq.order[(int)frameIndex.Value-1]==seq.first.valid&&keep==Kept(),"Rank click preserves cutoff");BrowseRank(0);
+        Assert13(seq.order[(int)frameIndex.Value-1]==1,"Sharpest frame by rank");
         await PanelShot("planet","QUALITY");await CalculateStack();
         Assert13(raw.count==6&&!frameMode,"Stack selected frame count");
         strength.Value=55;colorOnly.IsChecked=true;await Look(0);
@@ -143,6 +154,8 @@ partial class Studio {
                 throw new Exception("Selection coordinate mismatch");
         Assert13(true,"Mask stays on source across crop and flips");
         await Render(raw,state,true);
+        Save("layers.psproj",true);await Load("layers.psproj",true);
+        Assert13(layered.SequenceEqual(result)&&current.layers[1].alpha[center]==96,"Shared masked project");
         Save("local.pswin",true);Save("rules.ppwin",false);
         colorOnly.IsChecked=false;strength.Value=100;
         await Load("rules.ppwin",false);

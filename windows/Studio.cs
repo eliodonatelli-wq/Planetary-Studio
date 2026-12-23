@@ -16,11 +16,15 @@ partial class Studio : Window {
     [DllImport("Engine.dll", ExactSpelling=true, CharSet=CharSet.Unicode)]
     static extern IntPtr video(string path,string temp);
     [DllImport("Engine.dll", ExactSpelling=true)]
-    static extern IntPtr process(int w,int h,ushort[] input,int[] settings,string lut,[Out]ushort[] output,float[] parameters,[Out]int[] dims,float[] layers,int count,byte[] masks,int length,int active,int view);
+    static extern IntPtr process(int w,int h,ushort[] input,int[] settings,string lut,[Out]ushort[] output,float[] parameters,[Out]int[] dims,float[] layers,int count,byte[] masks,int length,int active,int view,[In,Out]double[] disk);
+    [DllImport("Engine.dll",ExactSpelling=true,CharSet=CharSet.Unicode)]
+    static extern IntPtr readFits(string path,[In,Out]int[] dims,[Out]ushort[] pixels);
     static void Check(IntPtr error){
         if(error!=IntPtr.Zero) throw new Exception(Marshal.PtrToStringAnsi(error));
     }
     class Frame {
+        public Dictionary<string,object> metadata;
+        public double[] disk=new double[4];
         public int w,h,count=1,valid;
         public ushort[] pixels;
         public string note,source;
@@ -38,6 +42,10 @@ partial class Studio : Window {
                 string temp=Path.GetTempFileName();
                 try{Check(video(path,temp));var r=Stack(temp,percent,scale,fraction,local,surface);r.source=path;return r;}
                 finally{File.Delete(temp);}
+            }
+            if(ext==".fits"||ext==".fit"||ext==".fts"){
+                var dims=new int[2];Check(readFits(path,dims,null));var fits=new Frame(dims[0],dims[1]);
+                Check(readFits(path,dims,fits.pixels));return fits;
             }
             if(ext==".ser")return Stack(path,percent,scale,fraction,local,surface,pattern);
             using(var file=File.OpenRead(path)){
@@ -210,6 +218,7 @@ partial class Studio : Window {
     }
     void Save(string path,bool project){
         if(raw==null)throw new Exception("Open an image first.");
+        if(project&&path.EndsWith(".psproj",StringComparison.OrdinalIgnoreCase)){SaveCommon(path);return;}
         using(var b=new BinaryWriter(File.Create(path))){
             State snapshot=project?current:current.Portable();
             b.Write(project?"PSWIN5":"PPWIN4");
@@ -226,6 +235,7 @@ partial class Studio : Window {
         }
     }
     async Task Load(string path,bool project){
+        if(project&&path.EndsWith(".psproj",StringComparison.OrdinalIgnoreCase)){await OpenCommon(path);return;}
         Frame frame=raw;var s=new State();
         using(var b=new BinaryReader(File.OpenRead(path))){
             string prefix=project?"PSWIN":"PPWIN";
@@ -356,6 +366,8 @@ partial class Studio : Window {
         custom.lut=Path.GetFullPath("custom.cube");custom.values[7]=0;custom.values[11]=100;
         await Render(raw,custom,true);
         if(raw.pixels.SequenceEqual(result))throw new Exception("Custom LUT mismatch");
+        var cubePixels=result;Save("embedded.psproj",true);await Load("embedded.psproj",true);
+        Assert13(cubePixels.SequenceEqual(result),"3D LUT embedded in shared project");
         colorOnly.IsChecked=false;
         await Look(9);
         if(!raw.pixels.SequenceEqual(result))throw new Exception("Neutral mismatch");
@@ -370,6 +382,7 @@ partial class Studio : Window {
         Export("test.png");Export("test.fits");Export("test.jpg");
         if(!Frame.Open("test.png",100).pixels.SequenceEqual(saved)||Frame.Open("test.jpg",100).w!=48||
             new FileInfo("test.fits").Length%2880!=0||File.ReadAllBytes("test.fits")[0]!=83)throw new Exception("Other exports");
+        Assert13(Frame.Open("test.fits",100).pixels.SequenceEqual(result),"16 bit FITS RGB export and reimport");
         var photo=Photo("test.png");
         if(photo.Length!=15)throw new Exception("Photo palette");
         await Smoke13();

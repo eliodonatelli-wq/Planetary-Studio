@@ -79,7 +79,7 @@ partial class Studio {
                 l.alpha.CopyTo(masks,pos);pos+=area;
             }
         }
-        Check(process(f.w,f.h,f.pixels,s.values,lut,output,s.Pack(),dims,layers,s.layers.Count,masks,pos,s.active,view));
+        Check(process(f.w,f.h,f.pixels,s.values,lut,output,s.Pack(),dims,layers,s.layers.Count,masks,pos,s.active,view,f.disk));
         return output;
     }
     [DllImport("Engine.dll")]static extern IntPtr beginStroke(int w,int h,byte[] alpha,out IntPtr handle);

@@ -97,7 +97,7 @@ partial class Studio {
             stage.MouseUp+=delegate{Finish();};stage.LostMouseCapture+=delegate{Finish();};
             stage.MouseLeave+=delegate{cursor.Visibility=Visibility.Hidden;};
             stage.MouseWheel+=delegate(object o,MouseWheelEventArgs e){
-                if(Shift){AdjustOpacity(e.Delta);e.Handled=true;CursorAt(e.GetPosition(stage));}
+                if(Shift&&brushes.SelectedIndex>0){AdjustOpacity(e.Delta);e.Handled=true;CursorAt(e.GetPosition(stage));}
             };
             PreviewKeyDown+=delegate{CursorAt(Mouse.GetPosition(stage));};
             PreviewKeyUp+=delegate{CursorAt(Mouse.GetPosition(stage));};
@@ -167,10 +167,17 @@ partial class Studio {
         }
         public void Pointer(){CursorAt(Mouse.GetPosition(stage));}
         void CursorAt(Point p){
-            if(!Shift||brushes.SelectedIndex==0||w==0||!stage.IsMouseOver){cursor.Visibility=Visibility.Hidden;return;}
+            if(brushes.SelectedIndex==0||w==0||!stage.IsMouseOver){cursor.Visibility=Visibility.Hidden;return;}
             double d=size.Value*Scale;
             cursor.Width=cursor.Height=d;Canvas.SetLeft(cursor,p.X-d/2);Canvas.SetTop(cursor,p.Y-d/2);
-            cursor.Fill=new SolidColorBrush(Color.FromArgb((byte)(opacity.Value*1.2),255,0,0));
+            cursor.Stroke=Shift?Brushes.Red:Brushes.White;
+            cursor.StrokeThickness=1.2/Math.Max(.001,stage.TransformToAncestor((Visual)Owner).TransformBounds(new Rect(0,0,1,1)).Width);
+            var color=Color.FromArgb((byte)(opacity.Value*1.6),255,0,0);
+            var gradient=new RadialGradientBrush();
+            gradient.GradientStops.Add(new GradientStop(color,0));
+            gradient.GradientStops.Add(new GradientStop(color,1-soft.Value/100));
+            gradient.GradientStops.Add(new GradientStop(Color.FromArgb(0,255,0,0),1));
+            cursor.Fill=Shift?(Brush)gradient:Brushes.Transparent;
             cursor.Visibility=Visibility.Visible;
         }
         void AdjustOpacity(int delta){opacity.Value+=delta/120.0*5;}
@@ -180,9 +187,10 @@ partial class Studio {
         void Down(object sender,MouseButtonEventArgs e){
             if(w==0||stroke!=null||adjusting)return;
             var p=e.GetPosition(stage);var xy=Pixel(p);
-            if(e.ChangedButton==MouseButton.Right&&Shift){adjusting=true;adjust=p;stage.CaptureMouse();return;}
+            if(e.ChangedButton==MouseButton.Right&&Shift&&brushes.SelectedIndex>0){adjusting=true;adjust=p;stage.CaptureMouse();return;}
             if(e.ChangedButton!=MouseButton.Left||xy.X<0||xy.X>=w||xy.Y<0||xy.Y>=h)return;
             if(brushes.SelectedIndex==0&&(Current.Manual||view.SelectedIndex!=1))return;
+            e.Handled=true;
             if(!Current.Manual&&view.SelectedIndex==1){
                 if(sample==null){view.SelectedIndex=1;Schedule();return;}
                 Remember();int j=3*((int)xy.Y*w+(int)xy.X);

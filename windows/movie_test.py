@@ -51,3 +51,15 @@ Path('gallery').mkdir(exist_ok=True)
 for i,item in enumerate(gallery):
     if item.get('thumbnail'):
         Path('gallery',str(i)+'.jpg').write_bytes(item['thumbnail'])
+for depth in (8,16,32):
+    for planes in (1,3):
+        cards={'SIMPLE':'T','BITPIX':-32 if depth==32 else depth,'NAXIS':2 if planes==1 else 3,'NAXIS1':24,'NAXIS2':16}
+        if planes==3:cards['NAXIS3']=3
+        if depth==16:cards['BZERO']=32768
+        header=(''.join(f'{key:<8}= {str(val):>20}'.ljust(80) for key,val in cards.items())+'END').ljust(2880).encode()
+        pixels=bytearray()
+        for c in range(planes):
+            for y in range(16):
+                v=y+2*c+1
+                pixels.extend((bytes([v]) if depth==8 else struct.pack('>h',v*256-32768) if depth==16 else struct.pack('>f',v/255))*24)
+        Path(f'test{depth}-{planes}.fit').write_bytes(header+pixels+bytes(-len(pixels)%2880))
