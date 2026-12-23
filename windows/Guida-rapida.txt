@@ -1,88 +1,17 @@
-PLANETARY STUDIO • GUIDA RAPIDA WINDOWS x64
+PLANETARY STUDIO • WINDOWS x64 RC13
 
-1. Avvio e requisiti
-Sistemi di destinazione: Windows 10 x64 (minimo previsto) e Windows 11 x64.
-Test automatici su Windows Server 2022 x64. La prova su Windows 10 e 11 resta
-da fare. Calcolo su CPU e interfaccia software, senza GPU dedicata. Il runtime
-C++ è incorporato. Richiede .NET Framework 4.8 o 4.8.1 e Media Foundation,
-che può mancare nelle edizioni N. I codec disponibili dipendono dal sistema.
-Estrai l’intero ZIP. Apri PlanetaryStudio.exe e verifica che compaiano la barra
-in alto e i controlli a destra. Se compare un errore, annota il testo e la
-versione di Windows. Conserva tutti i file estratti nella stessa cartella.
+ENGLISH
+Extract all files together. Open PlanetaryStudio.exe. See README.md for requirements.
+1. In Quality choose Planet / Disk or Lunar Surface, then Open + stack. Set Bayer only for single-channel SER. Restack from source repeats the analysis and replaces edits. Lunar Surface uses native global alignment and manual frame percentage.
+2. Apply commits changes. Draw crop processes the selected area first. Clear crop restores the full source. Use Mixer, Curves or Selective Color independently.
+3. Temperature and Tint precede the LUT. Photo profiles have no automatic shadow or highlight fade. Set Strength and Color Only before Apply selected look or Load preset.
+4. In Selective Color use Add, then Automatic Color (sample or By luminance) or Manual Brush (Paint or Erase). Shift shows the red circle. Shift + wheel changes Opacity per stroke. Shift + right drag changes Size horizontally and Softness vertically. Click Apply.
+5. Save preset retains automatic rules and skips local masks. Save project includes the full stack and masks. Choose a format and click Export.
 
-2. Dal SER allo stack
-Prima di aprire il file scegli Best valid frames. Prova il 30–50% come punto
-di partenza. Open + stack apre il SER, scarta i dischi mancanti o tagliati,
-ordina i frame per qualità, allinea e combina i migliori. Leggi in basso quanti
-sono stati usati. Per cambiare percentuale riapri il SER dopo aver salvato.
-Auto frame count usa la stima della build 9 con almeno 32 frame validi.
-Il grafico ordina i frame validi dal migliore al peggiore. Clicca sul
-grafico per spostare il limite giallo e usa Restack from source dopo aver
-salvato le modifiche. A 1× puoi attivare Local alignment. Drizzle 1,5× e 2×
-richiede allineamento globale, sorgente entro 2,5 MP e risultato entro 8 MP.
-Regola Pixfrac prima di aprire o ricalcolare. Il progetto incorpora lo stack
-e non la registrazione originale. Per riclassificare riapri il SER.
-Puoi anche aprire una foto o un video compatibile con i codec di Windows.
-
-3. Dettagli
-Aumenta poco alla volta Fine per i dettagli minuti, Medium per le strutture
-intermedie e Coarse per quelle più ampie. Premi Apply e controlla il bordo.
-Se compaiono aloni o grana, riduci l’intervento. Undo annulla l’ultima modifica
-applicata. AI e Wiener sono due metodi alternativi di deconvoluzione. Parti
-da valori bassi e confrontali sullo stesso stack. Wiener usa decimi di pixel.
-Per il rumore scegli Neural o Classic denoise con moderazione per conservare
-i dettagli. Premi Apply e attendi la fine del calcolo.
-
-4. Curve
-In Curves scegli Luminance, Red, Green, Blue, Chroma o Saturation. Clicca per
-aggiungere un punto, trascinalo per modificarlo e usa il tasto destro su un
-punto interno per eliminarlo. Fino a 16 punti per canale. La saturazione ha
-lo zero sulla linea orizzontale centrale. Reset channel ripristina il canale,
-Reset curves tutti e sei. Premi Apply per elaborare e registrare in Undo.
-
-5. Preset originali e LUT
-In Preset Gallery trovi le dieci ricette della build 9. Neutral e Art 1–3
-sono per Giove. Seguono Saturn · Neutral e Art 1–2, Mars · Rosetta e Art 1,
-poi Neutral · No Color. Neutral per Giove include colore e curva di luminanza.
-Per ciascuna ricetta imposta Strength e premi Apply selected look. Prova
-50% e 100%. Strength varia anche lo scostamento delle curve dalla neutralità.
-LUT amount regola il riferimento planetario. A 200% si raddoppia la differenza
-cromatica prima del limite di gamma. Premi Apply dopo le modifiche manuali.
-
-Color Only conserva il dettaglio applicato e sostituisce colore, punto di nero,
-mixer, correzioni selettive e tutte le curve, inclusa la luminanza. Senza spunta
-(All Processing) si richiamano anche deconvoluzione, dettagli e denoise.
-Neutral · No Color con Color Only rimuove le correzioni tonali e cromatiche.
-Senza spunta azzera l’intera elaborazione. Color Mixer regola tonalità,
-saturazione e luminosità in sette bande. Selective Color permette una
-selezione di luminanza con estremi e sfumatura. Before / After alterna
-lo stack originale e il risultato. Espandi le sezioni con la freccia.
-
-Per creare una LUT imposta Temperature, Tint, Saturation e Vibrance. Create
-.cube from color sliders genera una griglia 17³ solo da questi quattro cursori,
-escludendo il riferimento planetario e i dettagli. Prima di provarla usa
-Neutral · No Color con Color Only, poi Select .cube. Evita così una doppia correzione.
-Reference from planet photo ricava un profilo cromatico da una foto su cielo
-scuro e lo incorpora nel preset. I pulsanti Jupiter, Saturn e Mars applicano
-il singolo riferimento. Per i file .cube usa percorsi locali con caratteri ASCII.
-
-Dopo Apply usa Save preset per creare un file .ppwin. Per aggiornarlo salvalo
-con lo stesso nome e conferma la sostituzione. Per richiamarlo scegli Strength
-e Color Only o All Processing prima di Load preset. I preset personali rimangono
-file separati dalla galleria integrata. Conserva le LUT nella posizione originale.
-
-6. Maschera e ritaglio
-Draw detail mask apre lo stack originale. Trascina per definire un’ellisse
-di dettaglio e rilascia per applicarla. Regola angolo e Feather con Apply.
-Draw crop applica un rettangolo sullo stack originale prima dei ribaltamenti.
-Clear mask e Clear crop rimuovono le rispettive aree. Le modifiche sono
-reversibili con Undo. Detail and Finish offre raggio, centro, sharp, rumore
-per banda, protezione del bordo, finitura e mix Wiener. Classic wavelets
-seleziona le bande classiche al posto delle gaussiane.
-
-7. Salvataggio
-Dopo Apply, Save project conserva stack e regolazioni in .pswin. Riapri con
-Open project. Export offre TIFF e PNG RGB a 16 bit, FITS e JPEG a 8 bit con le dimensioni
-dello stack elaborato o del ritaglio. La versione legge anche i progetti e
-preset delle anteprime Windows precedenti. Salva con un nuovo nome per
-conservarli. I documenti Mac non sono intercambiabili con quelli Windows.
+ITALIANO
+Estrai tutti i file insieme. Apri PlanetaryStudio.exe. Consulta README.md per i requisiti.
+1. In Quality scegli Planet / Disk o Lunar Surface, poi Open + stack. Imposta Bayer solo per SER a un canale. Restack from source ripete l’analisi e sostituisce le modifiche. Lunar Surface usa allineamento globale nativo e percentuale manuale.
+2. Apply conferma le modifiche. Draw crop elabora prima l’area scelta. Clear crop ripristina la sorgente intera. Usa Mixer, Curves o Selective Color separatamente.
+3. Temperature e Tint precedono la LUT. I profili fotografici non attenuano in automatico ombre e luci. Imposta Strength e Color Only prima di Apply selected look o Load preset.
+4. In Selective Color usa Add, poi Automatic Color (campione o By luminance) o Manual Brush (Paint o Erase). Shift mostra il cerchio rosso. Shift + rotellina cambia Opacity per tratto. Shift + trascinamento destro cambia Size in orizzontale e Softness in verticale. Premi Apply.
+5. Save preset conserva le regole automatiche e ignora le maschere locali. Save project include lo stack intero e le maschere. Scegli un formato e premi Export.

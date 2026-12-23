@@ -26,8 +26,8 @@ partial class Studio {
         Expander first=null;
         foreach(Expander e in groups.Children){
             string title=((TextBlock)e.Header).Text;
-            e.IsExpanded=open.Any(t=>title.StartsWith(t));
-            if(title.StartsWith(open[0]))first=e;
+            e.IsExpanded=open.Any(t=>title==t||title.StartsWith(t+" ")&&t!="COLOR");
+            if(e.IsExpanded&&title.StartsWith(open[0]))first=e;
         }
         scroll.UpdateLayout();scroll.ScrollToVerticalOffset(Math.Max(0,first.TranslatePoint(new Point(),groups).Y-5));
         await Capture(this,name);
@@ -44,13 +44,30 @@ partial class Studio {
         Assert13(raw.valid==12&&raw.count>=10&&raw.w==256&&raw.h==192&&!autoPick.IsEnabled&&!drizzle.IsEnabled&&raw.pixels.Min()>0,"Lunar texture rank, native global, no black borders");
         await PanelShot("lunar","QUALITY");
         target.SelectedIndex=0;percent.Value=50;
-        await Open("Jupiter.jpg",50);strength.Value=55;looks.SelectedIndex=0;
+        await Open("Jupiter.jpg",50);
+        using(var file=new BinaryWriter(File.Create("Jupiter.ser"))){
+            file.Write(System.Text.Encoding.ASCII.GetBytes("LUCAM-RECORDER"));
+            foreach(int v in new[]{0,100,0,raw.w,raw.h,8,12})file.Write(v);
+            file.Write(new byte[136]);
+            for(int k=0;k<12;k++){
+                var rgb=new byte[raw.pixels.Length];
+                for(int j=0;j<rgb.Length;j++){
+                    int step=(k/3+1);
+                    int x=j/3%raw.w,y=j/3/raw.w;
+                    int near=((y-y%step)*raw.w+x-x%step)*3+j%3;
+                    rgb[j]=(byte)((raw.pixels[j]*3+raw.pixels[near])/1028);
+                }
+                file.Write(rgb);
+            }
+        }
+        await Open("Jupiter.ser",50);await PanelShot("planet","QUALITY");
+        await Open("Jupiter.jpg",50);strength.Value=55;looks.SelectedIndex=0; colorOnly.IsChecked=true;
+        sliders[0].Value=2;sliders[1].Value=2;await Apply();
         await Look(0);await PanelShot("overview","PRESET","GAUSSIAN");
-        await PanelShot("planet","QUALITY");
         await PanelShot("color","COLOR");
         graph.Channel=0;await PanelShot("curves","CURVES");
         await PanelShot("mixer","COLOR MIXER");
-        var clean=new State();clean.values[0]=80;clean.values[1]=50;
+        var clean=new State();clean.values[0]=4;clean.values[1]=3;
         await Render(raw,clean,true);
         var full=result;
         var cropped=clean.Clone();
@@ -63,6 +80,16 @@ partial class Studio {
         Export("crop13.tif");
         Assert13(Frame.Open("crop13.tif",100).pixels.SequenceEqual(result),"Crop export");
         await PanelShot("crop","MASK");
+        var legacy=cropped.Clone();legacy.tools[2]=legacy.tools[3]=.25f;
+        using(var file=new BinaryWriter(File.Create("old.ppwin"))){
+            file.Write("PPWIN3");
+            foreach(float number in legacy.Pack())file.Write(number);
+            foreach(int value in legacy.values)file.Write(value);
+            file.Write(legacy.lut);
+        }
+        colorOnly.IsChecked=false;await Load("old.ppwin",false);
+        Assert13(current.tools[2]==0&&current.tools[3]==0&&rendered.PixelWidth==cw,"Legacy preset ignores detail mask and retains crop");
+        colorOnly.IsChecked=true;
         await Render(raw,clean,true);
         Assert13(full.SequenceEqual(result),"Clear crop restores original basis");
         var state=new State();
@@ -86,7 +113,15 @@ partial class Studio {
         await editor.Screens();
         editor.Close();
         await Render(raw,state,true);var layered=result;
+        var shifted=state.Clone();Array.Copy(new float[]{.3f,.2f,.7f,.8f,1,1},0,shifted.tools,6,6);
+        await Render(raw,shifted,true);
+        for(int y=0;y<ch;y++)for(int x=0;x<cw;x++)for(int k=0;k<3;k++)
+            if(result[(y*cw+x)*3+k]!=layered[((41+ch-1-y)*320+96+cw-1-x)*3+k])
+                throw new Exception("Selection coordinate mismatch");
+        Assert13(true,"Mask stays on source across crop and flips");
+        await Render(raw,state,true);
         Save("local.pswin",true);Save("rules.ppwin",false);
+        colorOnly.IsChecked=false;strength.Value=100;
         await Load("rules.ppwin",false);
         Assert13(current.layers.Count==1&&current.layers[0].alpha==null&&!current.layers[0].Manual&&!result.SequenceEqual(layered),"Preset strips local masks");
         await Load("local.pswin",true);
@@ -94,5 +129,6 @@ partial class Studio {
         await Open("Saturn.jpg",50);looks.SelectedIndex=4;strength.Value=45;
         await Look(4);await PanelShot("saturn","PRESET","COLOR");
         await PanelShot("export","DETAIL AND FINISH");
+        colorOnly.IsChecked=false;
     }
 }
