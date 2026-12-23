@@ -54,4 +54,5 @@ jobs:
             embedded.psproj
             layers.psproj
             capture.psproj
+            *.windows.rgb
           retention-days: 7

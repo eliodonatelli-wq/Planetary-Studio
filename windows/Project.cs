@@ -11,7 +11,7 @@ partial class Studio {
     // Only the property-list types used by Planetary Studio. No object activation.
     sealed class Plist {
         byte[] data;
-        int trailer,offsets,os,rs,count,budget=3000000;
+        int trailer,offsets,os,rs,count,budget=6000000;
         long bytesLeft=400000000;
         ulong U(int p,int n){
             if(n<1||n>8||p<0||p>data.Length-n)throw new InvalidDataException();
@@ -81,6 +81,7 @@ partial class Studio {
                     stream.Write(Encoding.ASCII.GetBytes("bplist00"),0,8);int root=Add(value);long start=stream.Position;
                     foreach(long p in index)Put(p,4);
                     Put(0,6);Put(4,1);Put(4,1);Put(index.Count,8);Put(root,8);Put(start,8);
+                    if(stream.Position>310000000)throw new InvalidDataException("Project exceeds 310 MB. Reduce the number of local brush masks.");
                 }
                 if(File.Exists(path))File.Replace(tmp,path,null);else File.Move(tmp,path);
             }finally{if(File.Exists(tmp))File.Delete(tmp);}
@@ -173,6 +174,7 @@ partial class Studio {
                 {"scaleIndex",drizzle.SelectedIndex},{"pixfrac",pixfrac.Value},{"quality",rankText.Text}};
         }
         new Plist().Write(path,doc);
+        if(testing)File.WriteAllBytes(path+".windows.rgb",Bytes(result));
     }
     async Task OpenCommon(string path){
         var doc=await Task.Run(()=>new Plist().Open(path));
@@ -215,7 +217,41 @@ partial class Studio {
         if(frame.disk.Length!=4||frame.disk.Any(x=>double.IsNaN(x)||Math.Abs(x)>320000)||frame.disk[2]<0||frame.disk[3]<0)throw new InvalidDataException("Invalid disk");
         doc.Remove("rawRGB16");doc.Remove("processing");frame.metadata=doc;
         double z=Math.Max(0,Math.Min(16,Num(doc,"zoom")));
-        await Render(frame,s,false);Zoom(z);
+        await Render(frame,s,false);Forget();Reflect();Zoom(z);
+        await RestoreSource(path,doc,frame);
+
         if(Num(doc,"after",1)==0){preview.Source=frame.Bitmap(frame.pixels);before.Content="Show After";}
+    }
+    // Only reconnect local media. Never trust a project to select an arbitrary network path.
+    async Task RestoreSource(string project,D doc,Frame f){
+        if(!doc.ContainsKey("video")||!doc.ContainsKey("source"))return;
+        try{
+            var v=(D)doc["video"];string source=(string)doc["source"];
+            if(string.IsNullOrEmpty(source))return;
+            string name=System.IO.Path.GetFileName(source);
+            if(!new[]{".ser",".avi",".mov",".wmv",".mp4",".m4v"}.Contains(System.IO.Path.GetExtension(name).ToLowerInvariant()))return;
+            string nearby=System.IO.Path.Combine(System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(project)),name);
+            if(File.Exists(nearby))source=nearby;
+            else if(source.Length<4||!char.IsLetter(source[0])||source[1]!=':'||source[2]!=System.IO.Path.DirectorySeparatorChar||!File.Exists(source)){
+                status.Text="Stack restored · source unavailable";return;
+            }
+            int b=(int)Num(v,"bayer",-1);b=b==0?1:b>=8&&b<=11?b-6:0;
+            int mode=Num(v,"surface")==1?1:0;
+            var next=await Task.Run(()=>Sequence.ReadFile(source,b,mode));
+            if(next.first.w!=Num(v,"width")||next.first.h!=Num(v,"height")||next.order.Length!=Num(v,"frameCount")){
+                next.Dispose();status.Text="Stack restored · capture dimensions differ";return;
+            }
+            syncing=true;
+            try{
+                seq=next;f.source=source;f.scores=seq.first.scores;f.valid=seq.first.valid;doc["source"]=source;
+                target.SelectedIndex=mode;bayer.SelectedIndex=b;
+                align.SelectedIndex=mode==1?0:Math.Max(0,Math.Min(1,(int)Num(v,"alignment")));
+                drizzle.SelectedIndex=mode==1?0:Math.Max(0,Math.Min(2,(int)Num(v,"scaleIndex")));
+                pixfrac.Value=Num(v,"pixfrac",78);frameIndex.Maximum=seq.order.Length;
+                frameIndex.Value=Num(v,"selectedFrame")+1;percent.IsSnapToTickEnabled=false;
+                percent.Minimum=100.0/f.valid;percent.Value=100.0*Num(v,"kept",f.count)/f.valid;
+                Reflect();status.Text="Stack restored · ready to restack";
+            }finally{syncing=false;}
+        }catch(Exception){status.Text="Stack restored · source unavailable";}
     }
 }

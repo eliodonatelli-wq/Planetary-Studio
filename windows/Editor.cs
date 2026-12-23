@@ -138,11 +138,12 @@ partial class Studio {
             try{
                 while(dirty&&!closed){
                     dirty=false;
-                    var copy=state.Clone();int mode=view.SelectedIndex;
+                    var copy=state.Clone();var input=frame;int mode=view.SelectedIndex;
                     foreach(var l in copy.layers)if(l.alpha!=null)l.alpha=(byte[])l.alpha.Clone();
                     var dims=new int[2];
-                    var pixels=await Task.Run(()=>Calculate(frame,copy,dims,mode));
+                    var pixels=await Task.Run(()=>Calculate(input,copy,dims,mode));
                     if(closed)return;
+                    if(input!=frame)continue;
                     w=dims[0];h=dims[1];
                     sample=mode==1?pixels:null;
                     image.Source=BitmapSource.Create(w,h,96,96,PixelFormats.Rgb48,null,pixels,w*6);

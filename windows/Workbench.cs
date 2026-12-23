@@ -210,7 +210,7 @@ partial class Studio {
         var menu=new Menu{Background=slate,Foreground=white};
         var file=new MenuItem{Header="_File"};var edit=new MenuItem{Header="_Edit"};var view=new MenuItem{Header="_View"};
         menu.Items.Add(file);menu.Items.Add(edit);menu.Items.Add(view);
-        MenuAction(file,"Open Project…",async delegate{string p=Pick("Planetary Studio|*.psproj;*.pswin",false);if(p!=null){await Load(p,true);Forget();projectPath=p.EndsWith(".pswin",StringComparison.OrdinalIgnoreCase)?null:p;Reflect();}},"Ctrl+O");
+        MenuAction(file,"Open Project…",async delegate{string p=Pick("Planetary Studio|*.psproj;*.pswin",false);if(p!=null){await Load(p,true);if(p.EndsWith(".pswin",StringComparison.OrdinalIgnoreCase)){Forget();Reflect();projectPath=null;}else projectPath=p;}},"Ctrl+O");
         MenuAction(file,"Import…",ImportDialog,"Ctrl+Shift+O");
         MenuAction(file,"Save Project…",()=>SaveProject(false),"Ctrl+S");
         MenuAction(file,"Save Project As…",()=>SaveProject(true),"Ctrl+Alt+S");
@@ -239,7 +239,7 @@ partial class Studio {
         cropButton=Btn("Crop…",()=>BeginRegion(false));
         resetCrop=Do("Reset Crop",()=>ClearRegion(false));
         applyCrop=Do("Apply Crop",FinishRegion);applyCrop.Visibility=Visibility.Collapsed;
-        var strip=Card(Row(26,"104 106 69 96 65 65 86 83 * 168",showFrame,before,cropButton,resetCrop,flipX,flipY,Btn("Presets…",()=>Float("Processing Presets")),Do("Reset All",()=>Render(raw,new State(),true)),applyCrop,Do("Export Image…",()=>Output(false),"#284E62")));
+        var strip=Card(Row(26,"104 106 93 96 65 65 86 83 * 168",showFrame,before,cropButton,resetCrop,flipX,flipY,Btn("Presets…",()=>Float("Processing Presets")),Do("Reset All",()=>Render(raw,new State(),true)),applyCrop,Do("Export Image…",()=>Output(false),"#284E62")));
         strip.Margin=new Thickness(16,4,16,9);lower.Children.Add(strip);
         var cards=new UniformGrid{Columns=4,Rows=1,Height=342,Margin=new Thickness(10,0,10,0)};lower.Children.Add(cards);
         var a=Box("Input & Stack",bayer);var q=Box("Quality & Selection");var d=Box("Detail");var c=Box("Color");

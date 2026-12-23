@@ -52,6 +52,8 @@ partial class Studio {
         Assert13(raw.count==22&&current.layers[0].alpha[255]==255&&current.tools[10]==1&&current.lut=="Embedded"&&rendered.PixelWidth==48,"Apple binary project crop, brush, palette");
         var original=result;Save("roundtrip.psproj",true);await Load("roundtrip.psproj",true);
         Assert13(original.SequenceEqual(result),"Shared project RGB round trip");
+        await Load("windows/apple-rc13.psproj",true);
+        Assert13(original.SequenceEqual(result),"Mac RC13 re-saved project matches Windows pixels");
         Zoom(0);
         foreach(int bits in new[]{8,16,32})foreach(int channelsCount in new[]{1,3}){
             var fits=Frame.Open("test"+bits+"-"+channelsCount+".fit",100);
@@ -94,6 +96,8 @@ partial class Studio {
         Save("capture.psproj",true);
         var captureDoc=new Plist().Open("capture.psproj");
         Assert13(Items((System.Collections.Generic.Dictionary<string,object>)captureDoc["video"],"rank").Length==12,"Capture project includes complete rank");
+        await Load("capture.psproj",true);
+        Assert13(seq!=null&&seq.first.valid==12&&Kept()==6&&raw.count==6&&showFrame.IsEnabled,"Reconnect local capture and restore cutoff");
         strength.Value=55;colorOnly.IsChecked=true;await Look(0);
         Zoom(2);Assert13(Math.Abs(viewport.RenderTransform.Value.M11*Fit()-2)<.001,"Zoom 2x from actual pixels");
         Wheel(-1,new Point());Assert13(Math.Abs(zoom-2/1.3)<.001,"Wheel zoom");Zoom(0);

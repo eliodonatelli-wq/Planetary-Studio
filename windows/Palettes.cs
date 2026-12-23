@@ -110,6 +110,7 @@ partial class Studio {
                 if(!dlg.ShowDialog(this).GetValueOrDefault())return Task.FromResult(0);
                 path=dlg.FileName;
             }
+            if(mode==1&&selectedPreset!=null&&MessageBox.Show("Update this preset and thumbnail?","Planetary Studio",MessageBoxButton.YesNo)!=MessageBoxResult.Yes)return Task.FromResult(0);
             Save(path,false);selectedPreset=path;
             if(System.IO.Path.GetDirectoryName(path)==folder){
                 var enc=new JpegBitmapEncoder();double z=Math.Min(1,320.0/rendered.PixelWidth);
@@ -124,7 +125,7 @@ partial class Studio {
         colorOnly.Checked+=delegate{mode.SelectedIndex=1;};colorOnly.Unchecked+=delegate{mode.SelectedIndex=0;};
         FillGallery();
         var grid=new ScrollViewer{Content=tiles,Height=330,VerticalScrollBarVisibility=ScrollBarVisibility.Hidden};
-        var body=Col(grid,Row(30,"*",Seg(mode)),Line("Strength",strength,null,70),Row(32,"*",Txt("Click a preset to apply it")),Row(30,"* * *",Do("Add Preset…",()=>StorePreset(0)),Do("Update…",()=>StorePreset(1)),Do("Delete Preset",()=>StorePreset(2))));
+        var body=Col(grid,Row(30,"*",Seg(mode)),Line("Strength",strength,null,70),Row(32,"*",Txt("Click a preset to apply it")),Row(30,"* * *",Do("Add Preset…",()=>StorePreset(0)),Do("Update…",()=>StorePreset(1)),Do("Delete Preset…",()=>StorePreset(2))));
         body.ContextMenu=new ContextMenu();
         var load=new MenuItem{Header="Load preset…"};load.Click+=delegate{Execute(async delegate{var p=Pick("Preset|*.ppwin",false);if(p!=null)await Load(p,false);});};
         var cube=new MenuItem{Header="Create .cube from color sliders…"};cube.Click+=delegate{Execute(async delegate{var p=Pick("3D LUT|*.cube",true);if(p!=null){var s=Read();await Task.Run(()=>Cube(p,s));}});};
