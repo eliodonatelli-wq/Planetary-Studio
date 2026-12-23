@@ -49,13 +49,13 @@ partial class Studio {
         }
         public void ReadLayers(BinaryReader b,bool project){
             int n=b.ReadInt32();active=b.ReadInt32();
-            if(n<0||n>32||active<0||active>=Math.Max(1,n))throw new InvalidDataException("Layer index");
+            if(n<0||n>(b.BaseStream.Length-b.BaseStream.Position)/76||active<0||active>=Math.Max(1,n))throw new InvalidDataException("Layer index");
             for(int i=0;i<n;i++){
                 var l=new Layer();
                 for(int k=0;k<18;k++)l.v[k]=b.ReadSingle();
                 l.Validate();
                 int bytes=b.ReadInt32();
-                if(bytes<0||bytes>8000000||bytes>b.BaseStream.Length-b.BaseStream.Position)throw new InvalidDataException("Mask length");
+                if(bytes<0||bytes>32000000||bytes>b.BaseStream.Length-b.BaseStream.Position)throw new InvalidDataException("Mask length");
                 if(bytes>0){
                     if(project)l.alpha=b.ReadBytes(bytes);
                     else b.BaseStream.Seek(bytes,SeekOrigin.Current);
@@ -64,12 +64,19 @@ partial class Studio {
             }
         }
     }
+    // Bound peak RAM when slider, mask and preview work overlap on a large image.
+    static readonly object renderLock=new object();
     static ushort[] Calculate(Frame f,State s,int[] dims,int view){
+        lock(renderLock)return RenderPixels(f,s,dims,view);
+    }
+    static ushort[] RenderPixels(Frame f,State s,int[] dims,int view){
+        long maskBytes=(long)f.w*f.h*s.layers.Count(l=>l.alpha!=null);
+        if(maskBytes>320000000)throw new InvalidDataException("Masks exceed the 320 MB project budget.");
         var output=new ushort[f.pixels.Length];
         string lut=!Path.IsPathRooted(s.lut)?Path.Combine(AppDomain.CurrentDomain.BaseDirectory,s.lut):s.lut;
-        var layers=new float[18*s.layers.Count];
+        var layers=new float[checked(18*s.layers.Count)];
         int area=f.w*f.h;
-        var masks=new byte[area*s.layers.Count(l=>l.alpha!=null)];
+        var masks=new byte[checked((int)maskBytes)];
         int pos=0;
         for(int i=0;i<s.layers.Count;i++){
             var l=s.layers[i];l.Validate();l.v.CopyTo(layers,18*i);

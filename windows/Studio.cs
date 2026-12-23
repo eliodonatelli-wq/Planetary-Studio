@@ -30,8 +30,8 @@ partial class Studio : Window {
         public string note,source;
         public float[] scores;
         public Frame(int x,int y){
-            if(x<16 || y<16 || (long)x*y>8000000) throw new Exception("Supported size 16 px to 8 MP");
-            w=x;h=y;pixels=new ushort[x*y*3];note=x+" × "+y;
+            if(x<2 || y<2 || (long)x*y>32000000) throw new Exception("Supported image size 2 × 2 to 32 MP");
+            w=x;h=y;pixels=new ushort[checked(x*y*3)];note=x+" × "+y;
         }
         public BitmapSource Bitmap(ushort[] data){
             return BitmapSource.Create(w,h,96,96,PixelFormats.Rgb48,null,data,w*6);
@@ -49,7 +49,7 @@ partial class Studio : Window {
             }
             if(ext==".ser")return Stack(path,percent,scale,fraction,local,surface,pattern);
             using(var file=File.OpenRead(path)){
-                var bmp=BitmapDecoder.Create(file,BitmapCreateOptions.PreservePixelFormat,BitmapCacheOption.OnLoad).Frames[0];
+                var bmp=BitmapDecoder.Create(file,BitmapCreateOptions.PreservePixelFormat,BitmapCacheOption.OnDemand).Frames[0];
                 var frame=new Frame(bmp.PixelWidth,bmp.PixelHeight);
                 new FormatConvertedBitmap(bmp,PixelFormats.Rgb48,null,0).CopyPixels(frame.pixels,frame.w*6,0);
                 return frame;
@@ -239,7 +239,7 @@ partial class Studio : Window {
         Frame frame=raw;var s=new State();
         using(var b=new BinaryReader(File.OpenRead(path))){
             string prefix=project?"PSWIN":"PPWIN";
-            if(b.BaseStream.Length>310000000)throw new Exception("Invalid length.");
+            if(b.BaseStream.Length>320000000)throw new Exception("Invalid length.");
             string format=b.ReadString();
             if(format==(project?"PSWIN5":"PPWIN4")){
                 s.ReadLayers(b,project);

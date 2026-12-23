@@ -46,7 +46,7 @@ partial class Studio {
         }
         public D Open(string path){
             using(var f=File.OpenRead(path)){
-                if(f.Length<41||f.Length>310000000)throw new InvalidDataException();
+                if(f.Length<41||f.Length>320000000)throw new InvalidDataException();
                 data=new BinaryReader(f).ReadBytes((int)f.Length);
             }
             if(Encoding.ASCII.GetString(data,0,8)!="bplist00")throw new InvalidDataException("Expected a binary Planetary Studio project.");
@@ -81,7 +81,7 @@ partial class Studio {
                     stream.Write(Encoding.ASCII.GetBytes("bplist00"),0,8);int root=Add(value);long start=stream.Position;
                     foreach(long p in index)Put(p,4);
                     Put(0,6);Put(4,1);Put(4,1);Put(index.Count,8);Put(root,8);Put(start,8);
-                    if(stream.Position>310000000)throw new InvalidDataException("Project exceeds 310 MB. Reduce the number of local brush masks.");
+                    if(stream.Position>320000000)throw new InvalidDataException("Project exceeds 320 MB. Reduce the number of local brush masks.");
                 }
                 if(File.Exists(path))File.Replace(tmp,path,null);else File.Move(tmp,path);
             }finally{if(File.Exists(tmp))File.Delete(tmp);}
@@ -174,7 +174,7 @@ partial class Studio {
                 {"scaleIndex",drizzle.SelectedIndex},{"pixfrac",pixfrac.Value},{"quality",rankText.Text}};
         }
         new Plist().Write(path,doc);
-        if(testing)File.WriteAllBytes(path+".windows.rgb",Bytes(result));
+        if(testing&&result.Length<1000000)File.WriteAllBytes(path+".windows.rgb",Bytes(result));
     }
     async Task OpenCommon(string path){
         var doc=await Task.Run(()=>new Plist().Open(path));
@@ -202,7 +202,7 @@ partial class Studio {
         if(mix.Length==7)for(int i=0;i<7;i++)Array.Copy(Numbers(mix[i]),0,s.extra,1+3*i,3);
         if(s.extra.Any(x=>float.IsNaN(x)||float.IsInfinity(x)))throw new InvalidDataException();
         foreach(D row in Items(p,"selections")){
-            var l=new Layer();if(s.layers.Count>=32)throw new InvalidDataException("32 selections maximum");
+            var l=new Layer();
             for(int j=0;j<17;j++)if(layerKeys[j]!="-")l.v[j]=(float)Num(row,layerKeys[j],l.v[j]);
             Triple(row,"sample",l.v,5);l.Validate();
             if(row.ContainsKey("brush")){

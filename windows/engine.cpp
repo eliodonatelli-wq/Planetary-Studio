@@ -56,8 +56,10 @@ API const char* analyze(const wchar_t*path,int percent,int*info,uint16_t*out,flo
     return checked([&]{
         Source reader{std::filesystem::path(path),bayer};
         auto&m=reader.metadata();
-        if(m.width<16||m.height<16||uint64_t(m.width)*m.height>8000000)
-            throw std::runtime_error("Expected 16 px minimum and 8 MP maximum.");
+        if(m.width<16||m.height<16||uint64_t(m.width)*m.height>32000000)
+            throw std::runtime_error("Expected 16 px minimum and 32 MP maximum for capture analysis.");
+        if(!order&&uint64_t(m.width)*m.height>8400000)
+            throw std::runtime_error("Native stacking supports up to 8.4 MP. Use a smaller capture region.");
         if(scale!=1.f&&(uint64_t(m.width)*m.height>2500000||local))
             throw std::runtime_error("Drizzle requires global alignment and at most 2.5 MP.");
         int w=int(std::lround(m.width*scale)),h=int(std::lround(m.height*scale));
@@ -99,7 +101,7 @@ API const char* analyze(const wchar_t*path,int percent,int*info,uint16_t*out,flo
 }
 #include <map>
 // RC13 StillImage.inc primary FITS decoder, with a wide path and Windows frame budget.
-static planetary::stack::Result decodeStillFITS(const wchar_t *path){
+static void decodeStillFITS(const wchar_t *path,int* dimensions,uint16_t* pixels){
     std::ifstream in(path,std::ios::binary);
     if(!in)throw std::runtime_error("Cannot read FITS.");
     std::map<std::string,std::string> cards;char row[80];size_t offset=0;bool end=false;
@@ -118,8 +120,8 @@ static planetary::stack::Result decodeStillFITS(const wchar_t *path){
     };
     const double dims=num("NAXIS",0),w=num("NAXIS1",0),h=num("NAXIS2",0),bits=num("BITPIX",0);
     const int planes=dims==2?1:dims==3&&num("NAXIS3",0)==3?3:0;
-    if(!(w>=2&&h>=2&&w*h<=8000000&&std::floor(w)==w&&std::floor(h)==h&&planes&&(bits==8||bits==16||bits==-32)))
-        throw std::runtime_error("Use a mono or RGB FITS (8-bit, 16-bit or float, max. 8 MP).");
+    if(!(w>=2&&h>=2&&w*h<=32000000&&std::floor(w)==w&&std::floor(h)==h&&planes&&(bits==8||bits==16||bits==-32)))
+        throw std::runtime_error("Use a mono or RGB FITS (8-bit, 16-bit or float, max. 32 MP).");
     const auto scale=num("BSCALE",1),zero=num("BZERO",0);
     if(!std::isfinite(scale)||!std::isfinite(zero))throw std::runtime_error("Invalid FITS scaling.");
     if(bits==-32&&(scale!=1||zero!=0))throw std::runtime_error("Use normalized floating-point FITS, or export a 16-bit TIFF.");
@@ -127,13 +129,15 @@ static planetary::stack::Result decodeStillFITS(const wchar_t *path){
     in.seekg((offset+2879)/2880*2880);
     planetary::stack::Result out{int(w),int(h),1};
     const int bytes=std::abs(int(bits))/8;
-    const size_t area=size_t(out.w)*out.h;
-    out.pixels.resize(area*3);
-    std::vector<uint8_t> data(area*bytes);
-    for(int c=0;c<planes;c++){
+    // The first call reads only the header. The second writes directly to the
+    // validated RGB48 buffer, retaining just one input row for each plane.
+    if(!pixels){dimensions[0]=out.w;dimensions[1]=out.h;return;}
+    if(out.w!=dimensions[0]||out.h!=dimensions[1])throw std::runtime_error("Image changed");
+    std::vector<uint8_t> data(size_t(out.w)*bytes);
+    for(int c=0;c<planes;c++)for(int y=0;y<out.h;y++){
         if(!in.read(reinterpret_cast<char*>(data.data()),data.size()))throw std::runtime_error("Incomplete FITS image.");
-        for(int y=0;y<out.h;y++)for(int x=0;x<out.w;x++){
-            size_t j=(size_t(y)*out.w+x)*bytes;uint32_t word=0;
+        for(int x=0;x<out.w;x++){
+            size_t j=size_t(x)*bytes;uint32_t word=0;
             for(int b=0;b<bytes;b++)word=(word<<8)|data[j+b];
             double v=0;
             if(bits==8)v=(word*scale+zero)/255.;
@@ -143,20 +147,13 @@ static planetary::stack::Result decodeStillFITS(const wchar_t *path){
             }
             uint16_t q=uint16_t(std::lround(std::clamp(v,0.,1.)*65535.));
             const auto idx=(size_t(out.h-1-y)*out.w+x)*3;
-            if(planes==1)out.pixels[idx]=out.pixels[idx+1]=out.pixels[idx+2]=q;
-            else out.pixels[idx+c]=q;
+            if(planes==1)pixels[idx]=pixels[idx+1]=pixels[idx+2]=q;
+            else pixels[idx+c]=q;
         }
     }
-    return out;
 }
-
 API const char* readFits(const wchar_t* path,int* dims,uint16_t* pixels){
-    return checked([&]{
-        auto f=decodeStillFITS(path);
-        if(!pixels){dims[0]=f.w;dims[1]=f.h;return;}
-        if(f.w!=dims[0]||f.h!=dims[1])throw std::runtime_error("Image changed");
-        std::copy(f.pixels.begin(),f.pixels.end(),pixels);
-    });
+    return checked([&]{decodeStillFITS(path,dims,pixels);});
 }
 API const char* writeFits(const wchar_t*path,int w,int h,int count,uint16_t*data){
     return checked([&]{
@@ -312,7 +309,7 @@ API const char* video(const wchar_t*path,const wchar_t*temp){
         requireMF(reader->GetCurrentMediaType(stream,type.ReleaseAndGetAddressOf()));
         UINT32 w,h;
         requireMF(MFGetAttributeSize(type.Get(),MF_MT_FRAME_SIZE,&w,&h));
-        if(w<16||h<16||uint64_t(w)*h>8000000)throw std::runtime_error("Video size unsupported.");
+        if(w<16||h<16||uint64_t(w)*h>8400000)throw std::runtime_error("Video size unsupported.");
         LONG stride=LONG(MFGetAttributeUINT32(type.Get(),MF_MT_DEFAULT_STRIDE,UINT32(-4*w)));
         if(std::abs(int64_t(stride))<4*w)throw std::runtime_error("Invalid stride.");
         std::ofstream file(std::filesystem::path(temp),std::ios::binary);

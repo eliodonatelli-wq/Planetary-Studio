@@ -22,7 +22,13 @@ template<class Source,class Report>
 Result run(Source& reader,const std::vector<quality::Frame>& rank,size_t n,const std::atomic_bool& stop,Report report,bool local=false,float scale=1.f,float pixfrac=.78f,bool surface=false){
     const auto &m=reader.metadata();const int w=m.width,h=m.height,bw=w/2,bh=h/2;
     const unsigned depth=m.bit_depth,bytes=depth>8?2:1, channels=m.channels,kind=static_cast<int>(m.color);
-    if(w<16||h<16||uint64_t(w)*h>(reader.compressed()?8400000:8000000))throw std::runtime_error("Image dimensions are not supported.");
+    // Windows allows full 3840 x 2160 SER frames within the existing video budget.
+#ifdef _WIN32
+    constexpr uint64_t stackLimit=8400000;
+#else
+    const uint64_t stackLimit=reader.compressed()?8400000:8000000;
+#endif
+    if(w<16||h<16||uint64_t(w)*h>stackLimit)throw std::runtime_error("Image dimensions are not supported.");
     if(!n||n>rank.size())throw std::runtime_error("Invalid frame selection.");
     if(surface&&(local||scale!=1.f))throw std::runtime_error("Lunar Surface uses global alignment at native scale.");
     if(!(kind==0||(kind>=8&&kind<=11)||kind==100||kind==101))throw std::runtime_error("Unsupported mosaic format.");

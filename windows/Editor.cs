@@ -56,7 +56,7 @@ partial class Studio {
             Title="Selective Color";Background=slate;Foreground=white;WindowStyle=WindowStyle.ToolWindow;ShowInTaskbar=false;
             Width=370;SizeToContent=SizeToContent.Height;MaxHeight=SystemParameters.WorkArea.Height;
             stage.Children.Add(image);stage.Children.Add(overlay);overlay.Children.Add(cursor);
-            var add=Studio.Btn("+ Add Selection",delegate{if(state.layers.Count>=32)return;Remember();state.layers.Add(new Layer());state.active=state.layers.Count-1;Refresh();});
+            var add=Studio.Btn("+ Add Selection",delegate{Remember();state.layers.Add(new Layer());state.active=state.layers.Count-1;Refresh();});
             var remove=Studio.Btn("Remove",delegate{Remember();state.layers.RemoveAt(state.active);if(state.layers.Count==0)state.layers.Add(new Layer());state.active=Math.Min(state.active,state.layers.Count-1);Refresh();});
             enabled=Box("Enabled",1);invert=Box("Invert Mask",2);luma=Box("Luminance Only",3);
             var pick=Studio.Btn("Pick Color",delegate{if(!Current.Manual){brushes.SelectedIndex=0;view.SelectedIndex=1;Schedule();}});

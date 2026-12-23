@@ -189,5 +189,42 @@ partial class Studio {
         await Look(4);await PanelShot("saturn","PRESET","COLOR");
         await PanelShot("export","DETAIL AND FINISH");
         colorOnly.IsChecked=false;
+        await SensorSmoke();
+    }
+    async Task SensorSmoke(){
+        await Import("full585.fits");
+        Assert13(raw.w==3840&&raw.h==2160&&preview.Source==rendered&&result[0]==7927&&result[result.Length-1]==5768,"ASI585 FITS 3840x2160 RGB48 preview and orientation");
+        await Capture(this,"full585");
+        BeginRegion(false);dragStart(new Point(960,540));dragTo(new Point(2880,1620));dragEnd();await FinishRegion();
+        Assert13(rendered.PixelWidth==1920&&rendered.PixelHeight==1080&&result[0]==7387,"ASI585 central crop 1920x1080");
+        sliders[7].Value=12;await Apply();
+        Export("sensor.tif");Export("sensor.fits");
+        Assert13(Frame.Open("sensor.tif",100).pixels.SequenceEqual(result)&&Frame.Open("sensor.fits",100).pixels.SequenceEqual(result),"Cropped processed RGB48 TIFF and FITS lossless reimport");
+        graph.Channel=0;graph.Reset(true);
+        for(int i=1;i<=14;i++)graph.Insert(i/15f,i/15f);
+        Assert13(graph.curves[0].Length==32&&graph.Insert(.03f,.04f)<0,"Curve editor 16 points including endpoints");
+        var many=Read();
+        for(int i=0;i<40;i++)many.layers.Add(new Layer());
+        var brush=many.layers[39];brush.v[0]=1;brush.alpha=new byte[raw.w*raw.h];brush.alpha[raw.w*1080+1920]=201;many.active=39;
+        await Render(raw,many,true);
+        Save("full585.psproj",true);await Load("full585.psproj",true);
+        Assert13(current.layers.Count==40&&current.layers[39].alpha[raw.w*1080+1920]==201&&current.curves[0].Length==32&&rendered.PixelWidth==1920,"40 selections with full-frame 8294400-byte mask and crop project round trip");
+        await ClearRegion(false);
+        Assert13(rendered.PixelWidth==3840&&rendered.PixelHeight==2160,"Reset crop restores full ASI585");
+        await Import("full585.ser");percent.Value=100;await CalculateStack();
+        Assert13(raw.w==3840&&raw.h==2160&&raw.count==2&&result[3*(1080*3840+1920)]>0,"ASI585 SER full-frame two-frame native Global stack");
+        bool refused=false;drizzle.SelectedIndex=2;
+        try{await CalculateStack();}catch(Exception e){refused=e.Message.Contains("2.5 MP");}
+        Assert13(refused&&raw.w==3840,"Drizzle input limit preserves stack");
+        await Import("drizzle-limit.ser");percent.Value=100;await CalculateStack();
+        Assert13(raw.w==4000&&raw.h==2500&&raw.count==2&&rendered.PixelWidth==4000,"2.5 MP input x2 Drizzle creates 10 MP RGB preview");
+        drizzle.SelectedIndex=0;
+        await Import("boundary.fits");
+        Assert13(raw.w==8000&&raw.h==4000&&preview.Source==rendered&&result[0]==9767,"32 MP FITS boundary preview");
+        foreach(var path in new[]{"oversize.fits","overflow.fits"}){
+            bool blocked=false;try{await Import(path);}catch(Exception e){blocked=e.Message.Contains("32 MP");}
+            Assert13(blocked&&raw.w==8000,"Reject invalid dimensions before allocation "+path);
+        }
+        File.AppendAllText("smoke.log","Peak working set MiB "+System.Diagnostics.Process.GetCurrentProcess().PeakWorkingSet64/1048576+" OK"+Environment.NewLine);
     }
 }

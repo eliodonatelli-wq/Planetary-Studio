@@ -63,3 +63,31 @@ for depth in (8,16,32):
                 v=y+2*c+1
                 pixels.extend((bytes([v]) if depth==8 else struct.pack('>h',v*256-32768) if depth==16 else struct.pack('>f',v/255))*24)
         Path(f'test{depth}-{planes}.fit').write_bytes(header+pixels+bytes(-len(pixels)%2880))
+
+# Synthetic sensor-size fixtures, with values chosen to check row direction.
+def large_fits(name,w,h,header_only=False):
+    cards={'SIMPLE':'T','BITPIX':16,'NAXIS':2,'NAXIS1':w,'NAXIS2':h,'BZERO':32768}
+    with open(name,'wb') as f:
+        f.write((''.join(f'{k:<8}= {str(v):>20}'.ljust(80) for k,v in cards.items())+'END').ljust(2880).encode())
+        if not header_only:
+            for y in range(h):
+                f.write(struct.pack('>h',y-27000)*w)
+            f.write(bytes((-w*h*2)%2880))
+large_fits('full585.fits',3840,2160)
+large_fits('boundary.fits',8000,4000)
+large_fits('oversize.fits',8001,4000,True)
+large_fits('overflow.fits',2147483647,2147483647,True)
+
+def disk_ser(name,w,h):
+    import math
+    r=h//3
+    with open(name,'wb') as f:
+        f.write(b'LUCAM-RECORDER'+struct.pack('<7I',0,0,0,w,h,8,2)+bytes(136))
+        line=bytes([120,124,125,127,136,152,164,173,182,170,155,143,131,126,122,118])*(w//16+1)
+        for frame in range(2):
+            for y in range(h):
+                half=int(math.sqrt(max(0,r*r-(y-h//2)**2)))
+                pad=w//2-half
+                f.write(bytes(pad)+line[:2*half]+bytes(pad))
+disk_ser('full585.ser',3840,2160)
+disk_ser('drizzle-limit.ser',2000,1250)
