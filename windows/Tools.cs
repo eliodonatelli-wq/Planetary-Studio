@@ -64,6 +64,8 @@ partial class Studio {
         for(int i=1;i<22;i++)s.extra[i]=(float)mixer[i].Value/100;
         s.extra[0]=(float)black.Value/10;
     }
+    Action<Point> dragStart,dragTo;
+    Action dragEnd;
     Shape maskShape;
     Grid region;
     float[] rect;
@@ -71,7 +73,7 @@ partial class Studio {
     Button applyCrop,cropButton;
     void CancelRegion(){
         if(region!=null)viewport.Children.Remove(region);
-        maskShape=null;cropButton.Content="Crop…";region=null;rect=null;applyMask.IsEnabled=false;applyCrop.Visibility=Visibility.Collapsed;
+        dragStart=dragTo=null;dragEnd=null;maskShape=null;cropButton.Content="Crop…";region=null;rect=null;applyMask.IsEnabled=false;applyCrop.Visibility=Visibility.Collapsed;
     }
     Task ClearRegion(bool mask){
         CancelRegion();var s=Read();Array.Clear(s.tools,mask?0:6,4);return Render(raw,s,true);
@@ -105,8 +107,8 @@ partial class Studio {
         if(mask)maskShape=border;
 
 
-        canvas.MouseLeftButtonDown+=delegate(object sender,System.Windows.Input.MouseButtonEventArgs e){
-            start=e.GetPosition(canvas);canvas.CaptureMouse();move=false;
+        dragStart=delegate(Point pt){
+            start=pt;move=false;
             ox=Canvas.GetLeft(border);oy=Canvas.GetTop(border);ow=border.Width;oh=border.Height;
             if(!mask&&ow>0&&oh>0){
                 double tol=Math.Max(2,8*w/Math.Max(1,viewport.ActualWidth));
@@ -118,9 +120,7 @@ partial class Studio {
                 }else lockX=lockY=false;
             }
         };
-        canvas.MouseMove+=delegate(object sender,System.Windows.Input.MouseEventArgs e){
-            if(!canvas.IsMouseCaptured)return;
-            var p=e.GetPosition(canvas);
+        dragTo=delegate(Point p){
             double x=Math.Max(0,Math.Min(p.X,w)),y=Math.Max(0,Math.Min(p.Y,h));
             if(move){set(Math.Max(0,Math.Min(w-ow,ox+x-start.X)),Math.Max(0,Math.Min(h-oh,oy+y-start.Y)),ow,oh);return;}
             if(lockX)x=ox+ow;if(lockY)y=oy+oh;
@@ -128,8 +128,7 @@ partial class Studio {
             border.Width=Math.Abs(x-start.X);border.Height=Math.Abs(y-start.Y);
             if(mask)border.RenderTransform=new RotateTransform(control[4].Value,border.Width/2,border.Height/2);
         };
-        canvas.MouseLeftButtonUp+=delegate{
-            canvas.ReleaseMouseCapture();
+        dragEnd=delegate{
             if(!(border.Width>3&&border.Height>3))return;
             float x=(float)(Canvas.GetLeft(border)/w),y=(float)(Canvas.GetTop(border)/h);
             float dx=(float)(border.Width/w),dy=(float)(border.Height/h);
@@ -137,6 +136,9 @@ partial class Studio {
             else Array.Copy(new[]{x,y,Math.Min(1,x+dx),Math.Min(1,y+dy)},0,s.tools,6,4);
             rect=s.tools.Skip(mask?0:6).Take(4).ToArray();applyMask.IsEnabled=mask;
         };
+        canvas.MouseLeftButtonDown+=delegate(object sender,System.Windows.Input.MouseButtonEventArgs e){dragStart(e.GetPosition(canvas));canvas.CaptureMouse();};
+        canvas.MouseMove+=delegate(object sender,System.Windows.Input.MouseEventArgs e){if(canvas.IsMouseCaptured)dragTo(e.GetPosition(canvas));};
+        canvas.MouseLeftButtonUp+=delegate{canvas.ReleaseMouseCapture();dragEnd();};
 
     }
     CheckBox autoPick;

@@ -55,6 +55,12 @@ partial class Studio {
         await Load("windows/apple-rc13.psproj",true);
         Assert13(original.SequenceEqual(result),"Mac RC13 re-saved project matches Windows pixels");
         Zoom(0);
+        colorOnly.IsChecked=true;strength.Value=45;await ChooseTile(0,null);
+        Assert13(strength.Value==100&&current.tools[10]==1&&current.values[0]==2,"Preset card resets Strength and preserves geometry in Color Only");
+        strength.Value=50;await ApplyGallery();var half=result;
+        strength.Value=80;await ApplyGallery();strength.Value=50;await ApplyGallery();
+        Assert13(result.SequenceEqual(half),"Strength evaluates original recipe");
+        strength.Value=100;colorOnly.IsChecked=false;
         foreach(int bits in new[]{8,16,32})foreach(int channelsCount in new[]{1,3}){
             var fits=Frame.Open("test"+bits+"-"+channelsCount+".fit",100);
             Assert13(fits.w==24&&fits.h==16&&fits.pixels[0]>fits.pixels[15*24*3]&&(channelsCount==1?fits.pixels[0]==fits.pixels[2]:fits.pixels[0]<fits.pixels[2]),"FITS "+bits+" planes "+channelsCount);
@@ -111,6 +117,16 @@ partial class Studio {
         var clean=new State();clean.values[0]=4;clean.values[1]=3;
         await Render(raw,clean,true);
         var full=result;
+        BeginRegion(false);
+        dragStart(new Point(30,20));dragTo(new Point(190,120));dragEnd();
+        dragStart(new Point(190,60));dragTo(new Point(230,74));dragEnd();
+        dragStart(new Point(110,65));dragTo(new Point(120,70));dragEnd();
+        Assert13(Math.Abs(rect[0]*raw.w-40)<.01&&Math.Abs(rect[1]*raw.h-25)<.01&&Math.Abs(rect[2]*raw.w-240)<.01,"Crop edge resize and move");
+        await FinishRegion();
+        Assert13(rendered.PixelWidth==200&&rendered.PixelHeight==100,"Apply resized crop");
+        BeginRegion(false);dragStart(new Point(40,25));dragTo(new Point(70,35));dragEnd();CancelRegion();
+        Assert13(rendered.PixelWidth==200,"Cancel crop retains accepted rectangle");
+        await ClearRegion(false);Assert13(result.SequenceEqual(full),"Reset crop restores full result");
         var cropped=clean.Clone();
         Array.Copy(new float[]{.3f,.2f,.7f,.8f},0,cropped.tools,6,4);
         await Render(raw,cropped,true);

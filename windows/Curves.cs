@@ -34,8 +34,18 @@ partial class Studio {
             dc.DrawLine(new Pen(Brushes.Gray,1),Map(0,channel==5?.5:0),Map(1,channel==5?.5:1));
             var points=curves[channel];
             var samples=new float[4097];
+            var colors=new[]{Brushes.White,Brushes.Salmon,Brushes.LightGreen,Brushes.DeepSkyBlue,Brushes.Orchid,Brushes.Orange};
+            if(channel<4)for(int c=0;c<4;c++){
+                if(c==channel)continue;
+                var a=curves[c];bool neutral=true;
+                for(int j=0;j<a.Length;j+=2)if(Math.Abs(a[j]-a[j+1])>.00001)neutral=false;
+                if(neutral)continue;
+                Check(table(c,a,a.Length,samples));
+                var referencePen=new Pen(new SolidColorBrush(colors[c].Color){Opacity=.52},1);
+                for(int i=32;i<=4096;i+=32)dc.DrawLine(referencePen,Map((i-32)/4096.0,samples[i-32]),Map(i/4096.0,samples[i]));
+            }
             Check(table(channel,points,points.Length,samples));
-            var brush=new[]{Brushes.White,Brushes.Salmon,Brushes.LightGreen,Brushes.DeepSkyBlue,Brushes.Gold,Brushes.Orchid}[channel];
+            var brush=colors[channel];
             var pen=new Pen(brush,1.8);
             for(int i=16;i<=4096;i+=16)
                 dc.DrawLine(pen,Map((i-16)/4096.0,samples[i-16]),Map(i/4096.0,samples[i]));

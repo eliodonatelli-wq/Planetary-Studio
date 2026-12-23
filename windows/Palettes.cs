@@ -79,15 +79,30 @@ partial class Studio {
         return Col(Row(22,"* 58",Txt(title),t),Row(23,"*",slider));
     }
     string selectedPreset;
+    int selectedFactory=-1;
+    string OverrideFile(int k){return System.IO.Path.Combine(folder,"Factory","look"+k+".ppwin");}
+    Task ApplyGallery(){
+        if(selectedPreset!=null)return Load(selectedPreset,false);
+        if(selectedFactory>=0)return Look(selectedFactory);
+        return Task.FromResult(0);
+    }
+    Task ChooseTile(int k,string path){
+        selectedFactory=k;selectedPreset=path;looks.SelectedIndex=k;strength.Value=100;
+        return ApplyGallery();
+    }
     UniformGrid tiles=new UniformGrid{Columns=2};
     string folder=System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Planetary Studio","Presets");
     void FillGallery(){
         tiles.Children.Clear();
         for(int i=0;i<titles.Length;i++){
-            int k=i;Tile(titles[i],System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"gallery",i+".jpg"),async delegate{looks.SelectedIndex=k;await Look(k);selectedPreset=null;});
+            int k=i;string path=OverrideFile(k);
+            if(!testing&&File.Exists(path+".hidden"))continue;
+            string local=!testing&&File.Exists(path)?path:null;
+            string photo=local==null?System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"gallery",i+".jpg"):path+".jpg";
+            Tile(titles[i],photo,()=>ChooseTile(k,local));
         }
         if(!testing&&Directory.Exists(folder))foreach(string path in Directory.GetFiles(folder,"*.ppwin")){
-            string p=path;Tile(System.IO.Path.GetFileNameWithoutExtension(p),p+".jpg",async delegate{await Load(p,false);selectedPreset=p;});
+            string p=path;Tile(System.IO.Path.GetFileNameWithoutExtension(p),p+".jpg",()=>ChooseTile(-1,p));
         }
     }
     void Tile(string title,string path,Func<Task> action){
@@ -100,19 +115,30 @@ partial class Studio {
         tile.Content=Col(im,label);tiles.Children.Add(tile);
     }
     Task StorePreset(int mode){
+        if(mode!=0&&selectedFactory<0&&selectedPreset==null)return Task.FromResult(0);
         if(mode==2){
-            if(selectedPreset!=null&&MessageBox.Show("Delete this preset?","Planetary Studio",MessageBoxButton.YesNo)==MessageBoxResult.Yes){File.Delete(selectedPreset);File.Delete(selectedPreset+".jpg");selectedPreset=null;}
+            if(MessageBox.Show("Delete this preset?","Planetary Studio",MessageBoxButton.YesNo)==MessageBoxResult.Yes){
+                if(selectedFactory>=0){
+                    Directory.CreateDirectory(System.IO.Path.Combine(folder,"Factory"));
+                    File.WriteAllText(OverrideFile(selectedFactory)+".hidden","");
+                }else if(selectedPreset!=null&&System.IO.Path.GetDirectoryName(selectedPreset)==folder){
+                    File.Delete(selectedPreset);File.Delete(selectedPreset+".jpg");
+                }
+                selectedPreset=null;selectedFactory=-1;looks.SelectedIndex=-1;
+            }
         }else{
             Directory.CreateDirectory(folder);
             string path=selectedPreset;
+            if(mode==1&&selectedFactory>=0){path=OverrideFile(selectedFactory);Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path));}
             if(mode==0||path==null){
                 var dlg=new Microsoft.Win32.SaveFileDialog{InitialDirectory=folder,Filter="Processing preset|*.ppwin"};
                 if(!dlg.ShowDialog(this).GetValueOrDefault())return Task.FromResult(0);
-                path=dlg.FileName;
+                path=dlg.FileName;selectedFactory=-1;looks.SelectedIndex=-1;
             }
-            if(mode==1&&selectedPreset!=null&&MessageBox.Show("Update this preset and thumbnail?","Planetary Studio",MessageBoxButton.YesNo)!=MessageBoxResult.Yes)return Task.FromResult(0);
+            if(mode==1&&MessageBox.Show("Update this preset and thumbnail?","Planetary Studio",MessageBoxButton.YesNo)!=MessageBoxResult.Yes)return Task.FromResult(0);
             Save(path,false);selectedPreset=path;
-            if(System.IO.Path.GetDirectoryName(path)==folder){
+            strength.Value=100;
+            if(selectedFactory>=0||System.IO.Path.GetDirectoryName(path)==folder){
                 var enc=new JpegBitmapEncoder();double z=Math.Min(1,320.0/rendered.PixelWidth);
                 enc.Frames.Add(BitmapFrame.Create(new TransformedBitmap(rendered,new ScaleTransform(z,z))));
                 using(var f=File.Create(path+".jpg"))enc.Save(f);
@@ -121,6 +147,10 @@ partial class Studio {
         FillGallery();return Task.FromResult(0);
     }
     void Gallery(){
+        strength.AddHandler(System.Windows.Input.Mouse.MouseUpEvent,new System.Windows.Input.MouseButtonEventHandler(delegate(object sender,System.Windows.Input.MouseButtonEventArgs e){
+            if(e.ChangedButton==System.Windows.Input.MouseButton.Left&&raw!=null)Execute(ApplyGallery);
+        }),true);
+        strength.KeyUp+=delegate{if(raw!=null)Execute(ApplyGallery);};
         var mode=Options("All Processing","Color Only");mode.SelectionChanged+=delegate{colorOnly.IsChecked=mode.SelectedIndex==1;};
         colorOnly.Checked+=delegate{mode.SelectedIndex=1;};colorOnly.Unchecked+=delegate{mode.SelectedIndex=0;};
         FillGallery();
