@@ -90,7 +90,7 @@ partial class Studio {
             };
             view.SelectionChanged+=delegate{mask.IsChecked=view.SelectedIndex==3;if(!loading)Schedule();};
             tool.SelectionChanged+=delegate{
-                if(!loading&&tool.SelectedIndex==0&&!Current.Manual){view.SelectedIndex=1;Schedule();}
+                if(!loading&&brushes.SelectedIndex!=0&&view.SelectedIndex==1){view.SelectedIndex=0;Schedule();}
                 CursorAt(Mouse.GetPosition(stage));
             };
             stage.MouseDown+=Down;stage.MouseMove+=Move;
@@ -106,7 +106,7 @@ partial class Studio {
         }
         CheckBox Box(string text,int index){
             var c=new CheckBox{Content=text,Foreground=Brushes.White,Margin=new Thickness(0,4,0,0)};
-            c.Click+=delegate{if(!loading){Remember();Current.v[index]=c.IsChecked==true?1:0;Schedule();}};
+            c.Click+=delegate{if(!loading){Remember();Current.v[index]=c.IsChecked==true?1:0;if(index==3&&view.SelectedIndex==1)view.SelectedIndex=0;Schedule();}};
             return c;
         }
         void Remember(){
@@ -125,7 +125,8 @@ partial class Studio {
                 controls[i].Value=l.v[i]*(i>=13?100:1);
             }
             tool.ItemsSource=l.Manual?new[]{"Paint","Erase"}:new[]{"Sample color","Subtract","Restore"};
-            brushes.SelectedIndex=0;tool.SelectedIndex=-1;
+            mask.IsChecked=view.SelectedIndex==3;brushes.SelectedIndex=0;tool.SelectedIndex=-1;
+            if(l.Manual&&view.SelectedIndex==1)view.SelectedIndex=0;
             if(!l.Manual&&!l.v[3].Equals(1f)&&l.v[4]==0)view.SelectedIndex=1;
             loading=false;Schedule();
         }
@@ -164,8 +165,9 @@ partial class Studio {
             }
             return new Point((left+(a[10]!=0?w-p.X:p.X))/frame.w,(top+(a[11]!=0?h-p.Y:p.Y))/frame.h);
         }
+        public void Pointer(){CursorAt(Mouse.GetPosition(stage));}
         void CursorAt(Point p){
-            if(!Shift||w==0||!stage.IsMouseOver){cursor.Visibility=Visibility.Hidden;return;}
+            if(!Shift||brushes.SelectedIndex==0||w==0||!stage.IsMouseOver){cursor.Visibility=Visibility.Hidden;return;}
             double d=size.Value*Scale;
             cursor.Width=cursor.Height=d;Canvas.SetLeft(cursor,p.X-d/2);Canvas.SetTop(cursor,p.Y-d/2);
             cursor.Fill=new SolidColorBrush(Color.FromArgb((byte)(opacity.Value*1.2),255,0,0));
@@ -180,7 +182,7 @@ partial class Studio {
             var p=e.GetPosition(stage);var xy=Pixel(p);
             if(e.ChangedButton==MouseButton.Right&&Shift){adjusting=true;adjust=p;stage.CaptureMouse();return;}
             if(e.ChangedButton!=MouseButton.Left||xy.X<0||xy.X>=w||xy.Y<0||xy.Y>=h)return;
-            if(brushes.SelectedIndex==0&&view.SelectedIndex!=1)return;
+            if(brushes.SelectedIndex==0&&(Current.Manual||view.SelectedIndex!=1))return;
             if(!Current.Manual&&view.SelectedIndex==1){
                 if(sample==null){view.SelectedIndex=1;Schedule();return;}
                 Remember();int j=3*((int)xy.Y*w+(int)xy.X);
@@ -207,7 +209,7 @@ partial class Studio {
             AdjustOpacity(-120);adjust=new Point(0,0);Adjust(new Point(10,-5));
             Assert13(size.Value==54&&soft.Value==50&&opacity.Value==95,"Brush gestures");
             for(int i=0;i<2;i++){
-                state.active=i;Refresh();view.SelectedIndex=3;brushes.SelectedIndex=1;
+                state.active=i;Refresh();view.SelectedIndex=i==0?3:0;brushes.SelectedIndex=1;
                 for(int tries=0;working&&tries<300;tries++)await Task.Delay(50);
                 Assert13(!working&&Error==null&&image.Source!=null,"Live mask preview "+i);
                 await Capture(this,i==0?"automatic":"manual");

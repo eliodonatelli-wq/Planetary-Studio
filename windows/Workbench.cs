@@ -22,6 +22,7 @@ partial class Studio {
     ComboBox align=new ComboBox{ItemsSource=new[]{"Global","Local"},SelectedIndex=0};
     FrameworkElement aiRow,radiusRow,mixRow;
     string projectPath;
+    Button detail,resetCrop,clearMask,applyMask,before;
     static Brush Ink(string color){return (Brush)new BrushConverter().ConvertFromString(color);}
     static Brush slate=Ink("#1B2026"),mint=Ink("#74E58B"),white=Ink("#F6F7FA");
     static TextBlock Txt(string name,double size=12,Brush color=null){
@@ -70,12 +71,17 @@ partial class Studio {
             frameMode=seq!=null&&raw==seq.first;
             filename.Text=seq==null?raw.note:System.IO.Path.GetFileName(seq.original)+"   ·   "+seq.first.w+" × "+seq.first.h+"   ·   "+seq.depth+"-bit";
         }
+        resetCrop.IsEnabled=current.tools[8]>current.tools[6];
+        clearMask.IsEnabled=current.tools[2]>0;applyMask.IsEnabled=ellipse&&rect!=null;
+        detail.Content=current.values.Take(3).Any(v=>v>0)||current.tools.Skip(21).Take(3).Any(v=>v>0)?"Detail Bands •":"Detail Bands…";
+        before.Content="Show Before";if(editor!=null)editor.Surface.Visibility=Visibility.Visible;
         stackButton.IsEnabled=seq!=null;saveStack.IsEnabled=raw!=null&&!frameMode;
         frameIndex.IsEnabled=percent.IsEnabled=seq!=null;showFrame.IsEnabled=false;
         if(seq!=null)Info();else{frameBox.Text=keepBox.Text=total.Text=fractionText.Text=rankText.Text="";}
         int i=Array.IndexOf(new[]{"Jupiter.cube","Saturn.txt","Mars.txt"},current.lut);
         reference.SelectedIndex=current.values[11]==0?0:i<0?4:i+1;
         if(current.values[3]>0)method.SelectedIndex=1;else if(current.values[4]>0)method.SelectedIndex=0;
+        Reframe();
         if(editor!=null)editor.UpdateFrom(raw,current);
         if(denoise!=null)denoise.SelectedIndex=current.values[5]>0?2:current.values[6]>0?1:0;
         syncing=save;
@@ -98,10 +104,13 @@ partial class Studio {
     static void Theme(){
         Application.Current.Resources.MergedDictionaries.Add((ResourceDictionary)XamlReader.Parse(@"
 <ResourceDictionary xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'>
+<Style TargetType='CheckBox'><Setter Property='VerticalContentAlignment' Value='Center'/><Setter Property='Template'><Setter.Value><ControlTemplate TargetType='CheckBox'>
+<StackPanel Orientation='Horizontal' VerticalAlignment='Center'><Border Background='#343A40' CornerRadius='5' Width='16' Height='16'><TextBlock Name='Mark' Text='✓' FontWeight='Bold' TextAlignment='Center' Foreground='White' Visibility='Hidden'/></Border><ContentPresenter Margin='5,0,0,0' VerticalAlignment='Center'/></StackPanel>
+<ControlTemplate.Triggers><Trigger Property='IsChecked' Value='True'><Setter TargetName='Mark' Property='Visibility' Value='Visible'/></Trigger><Trigger Property='IsEnabled' Value='False'><Setter Property='Opacity' Value='.45'/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>
 <Style TargetType='Button'>
- <Setter Property='Foreground' Value='#F4F5F6'/><Setter Property='FontSize' Value='12.5'/><Setter Property='FontWeight' Value='SemiBold'/><Setter Property='Height' Value='24'/>
- <Setter Property='Template'><Setter.Value><ControlTemplate TargetType='Button'><Border Name='B' Background='{TemplateBinding Background}' CornerRadius='6'><ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center'/></Border>
- <ControlTemplate.Triggers><Trigger Property='IsMouseOver' Value='True'><Setter TargetName='B' Property='Background' Value='#435863'/></Trigger><Trigger Property='IsPressed' Value='True'><Setter TargetName='B' Property='Background' Value='#286846'/></Trigger><Trigger Property='IsEnabled' Value='False'><Setter Property='Opacity' Value='.38'/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter>
+ <Setter Property='BorderThickness' Value='0'/><Setter Property='Foreground' Value='#F4F5F6'/><Setter Property='FontSize' Value='12.5'/><Setter Property='FontWeight' Value='SemiBold'/><Setter Property='Height' Value='24'/>
+ <Setter Property='Template'><Setter.Value><ControlTemplate TargetType='Button'><Border Name='B' Background='{TemplateBinding Background}' BorderThickness='{TemplateBinding BorderThickness}' BorderBrush='{TemplateBinding BorderBrush}' CornerRadius='6'><ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center'/></Border>
+ <ControlTemplate.Triggers><Trigger Property='IsMouseOver' Value='True'><Setter TargetName='B' Property='Background' Value='#364047'/></Trigger><Trigger Property='IsPressed' Value='True'><Setter TargetName='B' Property='Background' Value='#286846'/></Trigger><Trigger Property='IsEnabled' Value='False'><Setter Property='Opacity' Value='.38'/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter>
 </Style>
 <Style TargetType='ComboBox'><Setter Property='Height' Value='24'/><Setter Property='FontWeight' Value='SemiBold'/><Setter Property='Foreground' Value='White'/>
 <Setter Property='Template'><Setter.Value><ControlTemplate TargetType='ComboBox'><Grid>
@@ -151,6 +160,50 @@ partial class Studio {
         }
         return item;
     }
+    double zoom,panX,panY;
+    Point anchor;
+    double Fit(){
+        var image=preview.Source as BitmapSource;
+        if(image==null)return 1;
+        var source=PresentationSource.FromVisual(this);
+        double dpi=source==null?1:source.CompositionTarget.TransformToDevice.M11;
+        return dpi*Math.Min(viewport.ActualWidth/image.PixelWidth,viewport.ActualHeight/image.PixelHeight);
+    }
+    void Zoom(double z){
+        zoom=z;panX=panY=0;Reframe();
+    }
+    void Reframe(){
+        var source=preview.Source as BitmapSource;
+        double scale=zoom==0||Fit()==0?1:zoom/Fit();
+        if(source!=null){
+            double w=viewport.ActualWidth,h=viewport.ActualHeight;
+            double r=scale*Math.Min(w/source.PixelWidth,h/source.PixelHeight);
+            double x=Math.Max(0,(r*source.PixelWidth-w)/2),y=Math.Max(0,(r*source.PixelHeight-h)/2);
+            panX=Math.Max(-x,Math.Min(x,panX));panY=Math.Max(-y,Math.Min(y,panY));
+        }
+        viewport.RenderTransform=new MatrixTransform(scale,0,0,scale,panX,panY);
+    }
+    void Wheel(double steps,Point at){
+        if(preview.Source==null)return;
+        double fit=Fit(),old=zoom==0?fit:zoom;
+        zoom=Math.Max(Math.Min(.0625,fit*.2),Math.Min(Math.Max(8,fit),old*Math.Pow(1.3,Math.Max(-4,Math.Min(steps,4)))));
+        panX+=(at.X-viewport.ActualWidth/2)*(old-zoom)/fit;
+        panY+=(at.Y-viewport.ActualHeight/2)*(old-zoom)/fit;
+        Reframe();
+    }
+    FrameworkElement Toolbar(){
+        viewport.SizeChanged+=delegate{Reframe();};
+        viewport.MouseWheel+=delegate(object o,MouseWheelEventArgs e){Wheel(e.Delta/120.0,e.GetPosition(viewport));e.Handled=true;};
+        viewport.MouseDown+=delegate(object o,MouseButtonEventArgs e){
+            if(region!=null||zoom==0||e.Handled||Mouse.Captured!=null)return;
+            anchor=e.GetPosition(this);viewport.CaptureMouse();
+        };
+        viewport.MouseMove+=delegate(object o,MouseEventArgs e){if(viewport.IsMouseCaptured){
+            var p=e.GetPosition(this);panX+=p.X-anchor.X;panY+=p.Y-anchor.Y;anchor=p;Reframe();
+        }};
+        viewport.MouseUp+=delegate{if(viewport.IsMouseCaptured)viewport.ReleaseMouseCapture();};
+        return Row(28,"* 48 38 60 40 40",Menus(),Btn("Fit",()=>Zoom(0)),Btn("−",()=>Wheel(-1,new Point(viewport.ActualWidth/2,viewport.ActualHeight/2))),Btn("100%",()=>Zoom(1)),Btn("2×",()=>Zoom(2)),Btn("4×",()=>Zoom(4)));
+    }
     Menu Menus(){
         var menu=new Menu{Background=slate,Foreground=white};
         var file=new MenuItem{Header="_File"};var edit=new MenuItem{Header="_Edit"};var view=new MenuItem{Header="_View"};
@@ -164,25 +217,26 @@ partial class Studio {
         MenuAction(edit,"Undo",()=>History(true),"Ctrl+Z");MenuAction(edit,"Redo",()=>History(false),"Ctrl+Shift+Z");
         MenuAction(edit,"Reset All Processing",()=>Render(raw,new State(),true));
         foreach(var c in new[]{ApplicationCommands.Cut,ApplicationCommands.Copy,ApplicationCommands.Paste,ApplicationCommands.SelectAll})edit.Items.Add(new MenuItem{Command=c,Foreground=Brushes.Black});
-        foreach(int z in new[]{0,2,4}){int k=z;MenuAction(view,z==0?"Fit Image":"Zoom "+z+"×",delegate{viewport.RenderTransform=new ScaleTransform(Math.Max(1,k),Math.Max(1,k));return Task.FromResult(0);},"Ctrl+D"+z);}
+        foreach(int z in new[]{0,2,4}){int k=z;MenuAction(view,z==0?"Fit Image":"Zoom "+z+"×",delegate{Zoom(k);return Task.FromResult(0);},"Ctrl+D"+z);}
         MenuAction(view,"Processing Presets…",()=>ShowPanel("Processing Presets"));
         MenuAction(view,"Final Sharpen…",()=>ShowPanel("Final Sharpen"));return menu;
     }
     void BuildWorkbench(){
         QualityPanel();Theme();Background=Brushes.Black;FontFamily=new FontFamily("Segoe UI");MinWidth=860;MinHeight=610;
         preview.Margin=new Thickness(0);viewport.Children.Add(preview);viewport.RenderTransformOrigin=new Point(.5,.5);
-        var root=new DockPanel();Content=root;var menu=Menus();DockPanel.SetDock(menu,Dock.Top);root.Children.Add(menu);
+        var root=new DockPanel();Content=root;var menu=Toolbar();DockPanel.SetDock(menu,Dock.Top);root.Children.Add(menu);
         var lower=new StackPanel{Width=1200,Height=404};
         var fit=new Viewbox{Child=lower,Stretch=Stretch.Uniform,StretchDirection=StretchDirection.DownOnly};
         DockPanel.SetDock(fit,Dock.Bottom);root.Children.Add(fit);
         root.SizeChanged+=delegate{fit.Height=Math.Min(404,Math.Min(root.ActualHeight*.53,root.ActualWidth*404/1200));};
         root.Children.Add(new Border{Child=viewport,ClipToBounds=true});
-        var before=Btn("Show Before",delegate{});
-        before.Click+=delegate{if(raw!=null){bool after=preview.Source==rendered;preview.Source=after?raw.Bitmap(raw.pixels):rendered;before.Content=after?"Show After":"Show Before";}};
-        showFrame=Btn("Show Frame",delegate{if(frameMode){preview.Source=rendered;frameMode=false;Info();}else ShowIndex();});
+        before=Btn("Show Before",delegate{});
+        before.Click+=delegate{if(raw!=null){bool after=preview.Source==rendered;preview.Source=after?raw.Bitmap(raw.pixels):rendered;if(editor!=null)editor.Surface.Visibility=after?Visibility.Hidden:Visibility.Visible;before.Content=after?"Show After":"Show Before";}};
+        showFrame=Btn("Show Frame",delegate{if(frameMode){if(editor!=null)editor.Surface.Visibility=Visibility.Visible;preview.Source=rendered;frameMode=false;Info();}else ShowIndex();});
         flipX.Content="Flip H";flipY.Content="Flip V";flipX.VerticalAlignment=flipY.VerticalAlignment=VerticalAlignment.Center;
+        resetCrop=Do("Reset Crop",()=>ClearRegion(false));
         applyCrop=Do("Apply Crop",FinishRegion);applyCrop.Visibility=Visibility.Collapsed;
-        var strip=Card(Row(26,"104 106 69 96 65 65 86 83 * 168",showFrame,before,Btn("Crop…",()=>BeginRegion(false)),Do("Reset Crop",()=>ClearRegion(false)),flipX,flipY,Btn("Presets…",()=>Float("Processing Presets")),Do("Reset All",()=>Render(raw,new State(),true)),applyCrop,Do("Export Image…",()=>Output(false),"#284E62")));
+        var strip=Card(Row(26,"104 106 69 96 65 65 86 83 * 168",showFrame,before,Btn("Crop…",()=>BeginRegion(false)),resetCrop,flipX,flipY,Btn("Presets…",()=>Float("Processing Presets")),Do("Reset All",()=>Render(raw,new State(),true)),applyCrop,Do("Export Image…",()=>Output(false),"#284E62")));
         strip.Margin=new Thickness(16,4,16,9);lower.Children.Add(strip);
         var cards=new UniformGrid{Columns=4,Rows=1,Height=342,Margin=new Thickness(10,0,10,0)};lower.Children.Add(cards);
         var a=Box("Input & Stack",bayer);var q=Box("Quality & Selection");var d=Box("Detail");var c=Box("Color");
@@ -193,7 +247,7 @@ partial class Studio {
         a.Children.Add(Head("STACK"));a.Children.Add(Row(20,"* 106",Txt("ALIGNMENT",11,mint),Txt("STACK SCALE",11,mint)));
         drizzle.ItemsSource=new[]{"1× (Native)","1.5× Drizzle","2× Drizzle"};drizzle.SelectedIndex=0;
         a.Children.Add(Row(27,"* 106",align,drizzle));var px=Line("Pixfrac",pixfrac,v=>(v/100).ToString("0.00"));px.Visibility=Visibility.Hidden;a.Children.Add(px);
-        a.Children.Add(Row(37,"*",status));status.FontSize=11;status.TextTrimming=TextTrimming.CharacterEllipsis;
+        a.Children.Add(Row(54,"*",status));status.FontSize=11;status.TextTrimming=TextTrimming.CharacterEllipsis;
         stackButton=Do("Calculate Stack",CalculateStack,"#276A49");saveStack=Do("Save Stack…",()=>Output(true));
         a.Children.Add(Row(32,"118 *",stackButton,saveStack));
         frameIndex.ValueChanged+=delegate{if(seq!=null&&!syncing)try{ShowIndex();}catch(Exception ex){status.Text=ex.Message;}};
@@ -205,18 +259,18 @@ partial class Studio {
         q.Children.Add(Row(20,"* *",Txt("Sharpest",11),soft));q.Children.Add(Head("Keep the best frames"));
         q.Children.Add(Row(29,"* 60",percent,keepBox));q.Children.Add(Row(22,"*",fractionText));
         var auto=Do("Auto",async delegate{if(seq!=null){int n=await Task.Run(()=>seq.Rank(true));percent.Value=100.0*n/seq.first.valid;Info();}});
-        q.Children.Add(Row(34,"96 *",auto,new Border()));q.Children.Add(Row(37,"*",Txt("Auto selects how many frames to keep.",11)));
+        q.Children.Add(Row(34,"96 *",auto,new Border()));q.Children.Add(Row(49,"*",Txt("Auto selects how many frames to keep.",11)));
         q.Children.Add(Row(32,"*",Seg(target)));
         percent.ValueChanged+=delegate{Info();};
         target.SelectionChanged+=delegate{auto.IsEnabled=align.IsEnabled=target.SelectedIndex==0;if(!align.IsEnabled)align.SelectedIndex=0;Reanalyze();};
         bayer.SelectionChanged+=delegate{Reanalyze();};
         d.Children.Add(Row(24,"* 100",Txt("DECONVOLUTION",11,mint),Seg(method)));
         radiusRow=Line("Blur Radius",sliders[4],v=>v==0?"Off":(v/10).ToString("0.0"));
-        mixRow=Line("Mix",control[27]);aiRow=Line("AI Amount",sliders[3],v=>(v/32).ToString("0")+"%");aiRow.Visibility=Visibility.Collapsed;
+        mixRow=Line("Mix",control[27],null,36);aiRow=Line("AI Amount",sliders[3],v=>(v/32).ToString("0")+"%");aiRow.Visibility=Visibility.Collapsed;
         d.Children.Add(radiusRow);d.Children.Add(mixRow);d.Children.Add(aiRow);
         method.SelectionChanged+=delegate{bool ai=method.SelectedIndex==1;aiRow.Visibility=ai?Visibility.Visible:Visibility.Collapsed;mixRow.Visibility=radiusRow.Visibility=ai?Visibility.Collapsed:Visibility.Visible;if(!syncing)sliders[ai?4:3].Value=0;};
-        d.Children.Add(Head("CONTRAST AND WAVELETS"));d.Children.Add(Row(28,"* 150",new Border(),Btn("Detail Bands…",()=>Float("Detail Bands"))));
-        d.Children.Add(Head("DETAIL MASK · OPTIONAL"));d.Children.Add(Row(26,"96 60 58",Btn("Mask…",()=>BeginRegion(true)),Do("Apply",FinishRegion),Do("Clear",()=>ClearRegion(true))));
+        d.Children.Add(Head("CONTRAST AND WAVELETS"));detail=Btn("Detail Bands…",()=>Float("Detail Bands"));d.Children.Add(Row(28,"* 150",new Border(),detail));
+        applyMask=Do("Apply",FinishRegion);clearMask=Do("Clear",()=>ClearRegion(true));d.Children.Add(Head("DETAIL MASK · OPTIONAL"));d.Children.Add(Row(26,"96 60 58",Btn("Mask…",()=>BeginRegion(true)),applyMask,clearMask));
         d.Children.Add(Line("Rotation",control[4],v=>v+"°"));d.Children.Add(Line("Mask Feather",control[5]));d.Children.Add(Line("Limb Protection",control[26],null,104));
         d.Children.Add(Row(26,"*",Btn("Denoise Lab…",()=>Float("Denoise Lab"))));d.Children.Add(Row(26,"*",Btn("Final Sharpen…",()=>Float("Final Sharpen"))));
         c.Children.Add(Head("COLOR REFERENCE"));c.Children.Add(Row(25,"*",reference));c.Children.Add(Line("",sliders[11],null,0));
@@ -235,6 +289,7 @@ partial class Studio {
         foreach(var box in new[]{flipX,flipY,classic})box.Click+=delegate{Changed();};
         graph.MouseUp+=delegate{Changed();};graph.MouseMove+=delegate{if(graph.IsMouseCaptured)Changed();};
         live.Tick+=async delegate{live.Stop();try{await Apply();}catch(Exception ex){Sync();status.Text=ex.Message;}};
+        PreviewKeyDown+=delegate{if(editor!=null)editor.Pointer();};PreviewKeyUp+=delegate{if(editor!=null)editor.Pointer();};
         Closed+=delegate{live.Stop();Forget();};
     }
     void Reanalyze(){

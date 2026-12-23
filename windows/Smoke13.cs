@@ -27,11 +27,20 @@ partial class Studio {
         Float("Color Mixer");OpenSelective();Float("Curves");
         Assert13(editor.IsVisible&&tools["Color Mixer"].IsVisible&&tools["Curves"].IsVisible&&IsEnabled,"Nonmodal simultaneous Mixer + Selective Color + Curves");
         testing=false;
-        mixer[1].Value=15;graph.Channel=1;graph.Reset(false);graph.Insert(.48f,.6f);Changed();
+        mixer[1].Value=15;channels.SelectedIndex=1;graph.Reset(false);graph.Insert(.48f,.6f);Changed();
         for(int i=0;i<300&&pending;i++)await Task.Delay(40);
         Assert13(!pending&&Math.Abs(current.extra[1]-.15)<.001&&current.curves[1].Length==6&&editor.state.extra[1]==current.extra[1]&&editor.state.curves[1].Length==6,"Live mixer and curve propagated to selective editor");
         testing=true;
+        channels.SelectedIndex=0;
         await Capture(tools["Color Mixer"],"mixer");await Capture(tools["Curves"],"curves");await Capture(editor,"selective");
+        await Capture(this,"with-palettes");
+        await Capture(tools["Color Mixer"],"live-mixer");
+        await Capture(editor,"live-selective");
+        await Capture(tools["Curves"],"live-curves");
+        await History(true);
+        Assert13(mixer[1].Value==0&&editor.state.extra[1]==0,"Open tools follow Undo");
+        await History(false);
+        Assert13(mixer[1].Value==15&&editor.state.curves[1].Length==6,"Open tools follow Redo");
         foreach(string label in new[]{"Processing Presets","Denoise Lab","Final Sharpen","Detail Bands"}){
             Float(label);await Capture(tools[label],label.Replace(" ","_"));
         }
@@ -47,10 +56,10 @@ partial class Studio {
         bool rejected=false;
         try{await Open("Surface.ser",100);}catch(Exception e){rejected=e.Message.Contains("No complete disk");}
         Assert13(rejected,"Planet rejects full surface");
-        target.SelectedIndex=1;percent.Value=100;await Open("Surface.ser",100);
+        target.SelectedIndex=1;await Import("Surface.ser");percent.Value=100;await CalculateStack();
         Assert13(raw.valid==12&&raw.count>=10&&raw.w==256&&raw.h==192&&!autoPick.IsEnabled&&!drizzle.IsEnabled&&raw.pixels.Min()>0,"Lunar texture rank, native global, no black borders");
         await PanelShot("lunar","QUALITY");
-        target.SelectedIndex=0;percent.Value=50;
+        Forget();target.SelectedIndex=0;percent.Value=50;
         await Open("Jupiter.jpg",50);
         using(var file=new BinaryWriter(File.Create("Jupiter.ser"))){
             file.Write(System.Text.Encoding.ASCII.GetBytes("LUCAM-RECORDER"));
@@ -72,6 +81,8 @@ partial class Studio {
         await PanelShot("planet","QUALITY");await CalculateStack();
         Assert13(raw.count==6&&!frameMode,"Stack selected frame count");
         strength.Value=55;colorOnly.IsChecked=true;await Look(0);
+        Zoom(2);Assert13(Math.Abs(viewport.RenderTransform.Value.M11*Fit()-2)<.001,"Zoom 2x from actual pixels");
+        Wheel(-1,new Point());Assert13(Math.Abs(zoom-2/1.3)<.001,"Wheel zoom");Zoom(0);
         await Capture(this,"overview");await Simultaneous();Forget();
         await Open("Jupiter.jpg",50);strength.Value=55;looks.SelectedIndex=0; colorOnly.IsChecked=true;
         sliders[0].Value=2;sliders[1].Value=2;await Apply();

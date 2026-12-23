@@ -88,8 +88,6 @@ partial class Studio : Window {
     Slider[] sliders=new Slider[12];
     CheckBox colorOnly=new CheckBox{Content="Color Only (off = All Processing)",Foreground=Brushes.White};
     Slider strength,percent;
-    TextBlock lutName=new TextBlock();
-    string[] names={"Fine","Medium","Coarse","AI deconvolution","Wiener (0.1 px)","Neural denoise","Classic denoise","Temperature","Tint","Saturation","Vibrance","LUT amount"};
     int[] max={200,200,200,3200,140,100,100,100,100,100,100,200};
     int Min(int i){return i>=7 && i<=9?-100:0;}
     static Slider Knob(double lo,double hi,double value){
@@ -169,7 +167,6 @@ partial class Studio : Window {
         for(int i=0;i<12;i++)sliders[i].Value=current.values[i];
         graph.curves=Copy(current.curves);graph.InvalidateVisual();
         SyncTools();
-        lutName.Text=Path.GetFileName(current.lut);
         Plot();
         Reflect();syncing=false;
     }

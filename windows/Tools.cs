@@ -47,7 +47,7 @@ partial class Studio {
         for(int i=0;i<29;i++)if(control[i]!=null)control[i].Value=current.tools[i];
         flipX.IsChecked=current.tools[10]!=0;flipY.IsChecked=current.tools[11]!=0;
         classic.IsChecked=current.tools[28]!=0;
-        for(int i=1;i<22;i++)mixer[i].Value=current.extra[i]*100;
+        for(int i=1;i<22;i++)mixer[i].Value=Math.Round(current.extra[i]*100);
         black.Value=current.extra[0]*10;
     }
     void ReadTools(State s){
@@ -63,7 +63,7 @@ partial class Studio {
     Button applyCrop;
     void CancelRegion(){
         if(region!=null)viewport.Children.Remove(region);
-        region=null;rect=null;applyCrop.Visibility=Visibility.Collapsed;
+        region=null;rect=null;applyMask.IsEnabled=false;applyCrop.Visibility=Visibility.Collapsed;
     }
     Task ClearRegion(bool mask){
         CancelRegion();var s=Read();Array.Clear(s.tools,mask?0:6,4);return Render(raw,s,true);
@@ -104,7 +104,7 @@ partial class Studio {
             float dx=(float)(border.Width/w),dy=(float)(border.Height/h);
             if(mask)Array.Copy(new[]{x+dx/2,y+dy/2,dx/2,dy/2},s.tools,4);
             else Array.Copy(new[]{x,y,Math.Min(1,x+dx),Math.Min(1,y+dy)},0,s.tools,6,4);
-            rect=s.tools.Skip(mask?0:6).Take(4).ToArray();
+            rect=s.tools.Skip(mask?0:6).Take(4).ToArray();applyMask.IsEnabled=mask;
         };
 
     }

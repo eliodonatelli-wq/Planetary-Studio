@@ -64,7 +64,7 @@ partial class Studio {
     void ShowIndex(){
         if(seq==null)return;
         int i=(int)frameIndex.Value-1;
-        var f=seq.At(i);frameMode=true;preview.Source=f.Bitmap(f.pixels);Info();
+        var f=seq.At(i);if(editor!=null)editor.Surface.Visibility=Visibility.Hidden;frameMode=true;preview.Source=f.Bitmap(f.pixels);Info();
     }
     void Info(){
         if(seq==null)return;

@@ -25,8 +25,8 @@ partial class Studio {
         }
         Point Map(double x,double y){return new Point(pad+x*(ActualWidth-2*pad),pad+(1-y)*(ActualHeight-2*pad));}
         protected override void OnRender(DrawingContext dc){
-            dc.DrawRectangle(Brushes.Black,null,new Rect(RenderSize));
-            var grid=new Pen(Brushes.DarkSlateGray,1);
+            dc.DrawRectangle(Ink("#1F1F1F"),null,new Rect(RenderSize));
+            var grid=new Pen(Ink("#1C1C1C"),1);
             for(int i=0;i<=4;i++){
                 double q=i*.25;
                 dc.DrawLine(grid,Map(0,q),Map(1,q));dc.DrawLine(grid,Map(q,0),Map(q,1));
@@ -40,7 +40,7 @@ partial class Studio {
             for(int i=16;i<=4096;i+=16)
                 dc.DrawLine(pen,Map((i-16)/4096.0,samples[i-16]),Map(i/4096.0,samples[i]));
             for(int i=0;i<points.Length;i+=2)
-                dc.DrawEllipse(Brushes.Black,pen,Map(points[i],points[i+1]),4,4);
+                dc.DrawEllipse(brush,null,Map(points[i],points[i+1]),4,4);
         }
         int Hit(Point p){
             var a=curves[channel];

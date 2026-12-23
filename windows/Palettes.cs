@@ -10,7 +10,7 @@ using System.Windows.Media.Imaging;
 using System.Threading.Tasks;
 partial class Studio {
     Dictionary<string,Window> tools=new Dictionary<string,Window>();
-    ComboBox denoise;
+    ComboBox denoise,channels;
     LayerEditor editor;
     void Register(string title,int width,FrameworkElement body){
         var w=new Window{Title=title,WindowStyle=WindowStyle.ToolWindow,ShowInTaskbar=false,Width=width,SizeToContent=SizeToContent.Height,
@@ -28,7 +28,7 @@ partial class Studio {
         if(editor!=null){editor.Activate();return;}
         var w=new LayerEditor(raw,Read()){Owner=this,Left=Left+ActualWidth-378,Top=Top+45};editor=w;
         viewport.Children.Add(w.Surface);w.Notify=Changed;
-        w.Closed+=delegate{viewport.Children.Remove(w.Surface);if(pending){var state=Read();editor=null;Execute(()=>Render(raw,state,true));}else editor=null;};
+        w.Closed+=delegate{viewport.Children.Remove(w.Surface);if(pending){var state=Read();editor=null;pending=false;Execute(()=>Render(raw,state,true));}else editor=null;};
         w.Show();
     }
     static ComboBox Options(params string[] names){return new ComboBox{ItemsSource=names,SelectedIndex=0};}
@@ -38,12 +38,12 @@ partial class Studio {
         string[] colors={"#EB3935","#F7B334","#CCDE14","#28D445","#25CFD4","#4756FA","#EA42E2"};
         for(int i=0;i<7;i++){
             var r=new List<FrameworkElement>{Txt("●",14,Ink(colors[i])),Txt(names[i])};
-            for(int j=0;j<3;j++)r.Add(Line("",mixer[1+3*i+j],v=>v.ToString(),0));
+            for(int j=0;j<3;j++)r.Add(Line("",mixer[1+3*i+j],v=>v.ToString("0"),0));
             m.Children.Add(Row(32,"16 64 * * *",r.ToArray()));
         }
         m.Children.Add(Row(55,"144 * 110",Btn("Selective Color…",OpenSelective),new Border(),Btn("Reset Colors",delegate{for(int i=1;i<=21;i++)mixer[i].Value=0;})));
         Register("Color Mixer",615,m);
-        var channels=Options("Luminance","Red","Green","Blue","Chroma","Saturation");
+        channels=Options("Luminance","Red","Green","Blue","Chroma","Saturation");
         channels.SelectionChanged+=delegate{graph.Channel=channels.SelectedIndex;};
         graph.Height=264;
         Register("Curves",480,Col(Row(38,"*",Seg(channels)),Take(graph),Row(36,"* 95",Txt("Click to add  ·  Drag to adjust  ·  Right-click to remove",11),Btn("Reset All",delegate{graph.Reset(true);Changed();}))));
@@ -51,7 +51,12 @@ partial class Studio {
         classic.Checked+=delegate{style.SelectedIndex=1;};classic.Unchecked+=delegate{style.SelectedIndex=0;};
         var bands=Col(Row(32,"*",Seg(style)));
         for(int i=0;i<3;i++){
-            bands.Children.Add(Row(34,"* 61 70 22 22",Txt(new[]{"Fine Wavelet","Medium Wavelet","Coarse Wavelet"}[i],14,mint),Txt("Sharp"),Sharp(i),Step(i,-1),Step(i,1)));
+            var title=Txt(new[]{"Fine Wavelet","Medium Wavelet","Coarse Wavelet"}[i],14,mint);
+            var row=Row(34,"* 61 70 22 22",title,Txt("Sharp"),Sharp(i),Step(i,-1),Step(i,1));int index=i;
+            style.SelectionChanged+=delegate{
+                if(index==2)title.Text=style.SelectedIndex==0?"Coarse Wavelet":"Local Contrast";
+                foreach(UIElement e in row.Children)if(e!=title)e.IsEnabled=style.SelectedIndex==0;
+            };bands.Children.Add(row);
             bands.Children.Add(Row(46,"* *",Band("Amount",sliders[i],v=>v+"%"),Band("Radius",control[12+i],v=>(v/100).ToString("0.00")+"×")));
             bands.Children.Add(Row(46,"* *",Band("Center",control[15+i],v=>v.ToString()),Band("Denoise",control[21+i],v=>v+"%")));
             bands.Children.Add(new Border{Height=1,Background=Ink("#374048")});
@@ -61,7 +66,7 @@ partial class Studio {
         denoise=Options("Off","Non-Local Means","AI");
         denoise.SelectionChanged+=delegate{if(syncing)return;if(denoise.SelectedIndex!=1)sliders[6].Value=0;if(denoise.SelectedIndex!=2)sliders[5].Value=0;};
         Register("Denoise Lab",374,Col(Row(40,"*",Seg(denoise)),Band("Non-Local Means Amount",sliders[6],v=>v+"%"),Band("AI Amount",sliders[5],v=>v+"%"),Row(40,"*",Txt("One filter at a time, before Detail Bands.",11))));
-        Register("Final Sharpen",374,Col(Band("Amount",control[24],v=>v+"%"),Band("Masking",control[25],v=>v+"%")));
+        Register("Final Sharpen",374,Col(Band("Amount",control[24],v=>v+"%"),Band("Masking",control[25],v=>v+"%"),Row(32,"*",Txt("Fine-radius finishing. Amount 0 bypasses it.",11))));
         Gallery();
     }
     Button Step(int i,int dir){return Btn(dir<0?"−":"+",()=>control[18+i].Value+=dir);}
@@ -86,7 +91,9 @@ partial class Studio {
         }
     }
     void Tile(string title,string path,Func<Task> action){
-        var tile=Do("",action,"#202020");tile.Height=118;tile.Margin=new Thickness(2);
+        var tile=Do("",action,"#202020");tile.Height=118;
+        tile.BorderThickness=new Thickness(1);tile.BorderBrush=tiles.Children.Count==looks.SelectedIndex?mint:Ink("#434343");
+        tile.Click+=delegate{foreach(Button b in tiles.Children)b.BorderBrush=b==tile?mint:Ink("#434343");};tile.Margin=new Thickness(2);
         var im=new Image{Width=144,Height=85};
         if(File.Exists(path))using(var f=File.OpenRead(path))im.Source=BitmapDecoder.Create(f,BitmapCreateOptions.None,BitmapCacheOption.OnLoad).Frames[0];
         var label=Txt(title);label.HorizontalAlignment=HorizontalAlignment.Center;
@@ -116,7 +123,7 @@ partial class Studio {
         var mode=Options("All Processing","Color Only");mode.SelectionChanged+=delegate{colorOnly.IsChecked=mode.SelectedIndex==1;};
         colorOnly.Checked+=delegate{mode.SelectedIndex=1;};colorOnly.Unchecked+=delegate{mode.SelectedIndex=0;};
         FillGallery();
-        var grid=new ScrollViewer{Content=tiles,Height=330,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
+        var grid=new ScrollViewer{Content=tiles,Height=330,VerticalScrollBarVisibility=ScrollBarVisibility.Hidden};
         var body=Col(grid,Row(30,"*",Seg(mode)),Line("Strength",strength,null,70),Row(32,"*",Txt("Click a preset to apply it")),Row(30,"* * *",Do("Add Preset…",()=>StorePreset(0)),Do("Update…",()=>StorePreset(1)),Do("Delete Preset",()=>StorePreset(2))));
         body.ContextMenu=new ContextMenu();
         var load=new MenuItem{Header="Load preset…"};load.Click+=delegate{Execute(async delegate{var p=Pick("Preset|*.ppwin",false);if(p!=null)await Load(p,false);});};
