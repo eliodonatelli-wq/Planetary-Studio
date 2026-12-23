@@ -1,0 +1,98 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+
+partial class Studio {
+    ScrollViewer scroll;
+    ComboBox looks;
+    static void Assert13(bool ok,string what){
+        if(!ok)throw new Exception(what);
+        File.AppendAllText("smoke.log",what+" OK"+Environment.NewLine);
+    }
+    static async Task Capture(Window window,string name){
+        Directory.CreateDirectory("figures");
+        window.UpdateLayout();await Task.Delay(200);
+        var canvas=new RenderTargetBitmap((int)window.ActualWidth,(int)window.ActualHeight,96,96,PixelFormats.Pbgra32);
+        canvas.Render(window);
+        var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(canvas));
+        using(var file=File.Create("figures/"+name+".png"))png.Save(file);
+    }
+    async Task PanelShot(string name,params string[] open){
+        Expander first=null;
+        foreach(Expander e in groups.Children){
+            string title=((TextBlock)e.Header).Text;
+            e.IsExpanded=open.Any(t=>title.StartsWith(t));
+            if(title.StartsWith(open[0]))first=e;
+        }
+        scroll.UpdateLayout();scroll.ScrollToVerticalOffset(Math.Max(0,first.TranslatePoint(new Point(),groups).Y-5));
+        await Capture(this,name);
+    }
+    async Task Smoke13(){
+        bayer.SelectedIndex=2;await Open("test.ser",50);
+        Assert13(raw.note.Contains("RGGB")&&raw.valid==6,"SER Bayer RGGB override");
+        bayer.SelectedIndex=0;await Open("test.ser",50);
+        Assert13(raw.note.Contains("Mono"),"SER Bayer Auto reset");
+        bool rejected=false;
+        try{await Open("Surface.ser",100);}catch(Exception e){rejected=e.Message.Contains("No complete disk");}
+        Assert13(rejected,"Planet rejects full surface");
+        target.SelectedIndex=1;percent.Value=100;await Open("Surface.ser",100);
+        Assert13(raw.valid==12&&raw.count>=10&&raw.w==256&&raw.h==192&&!autoPick.IsEnabled&&!drizzle.IsEnabled&&raw.pixels.Min()>0,"Lunar texture rank, native global, no black borders");
+        await PanelShot("lunar","QUALITY");
+        target.SelectedIndex=0;percent.Value=50;
+        await Open("Jupiter.jpg",50);strength.Value=55;looks.SelectedIndex=0;
+        await Look(0);await PanelShot("overview","PRESET","GAUSSIAN");
+        await PanelShot("planet","QUALITY");
+        await PanelShot("color","COLOR");
+        graph.Channel=0;await PanelShot("curves","CURVES");
+        await PanelShot("mixer","COLOR MIXER");
+        var clean=new State();clean.values[0]=80;clean.values[1]=50;
+        await Render(raw,clean,true);
+        var full=result;
+        var cropped=clean.Clone();
+        Array.Copy(new float[]{.3f,.2f,.7f,.8f},0,cropped.tools,6,4);
+        await Render(raw,cropped,true);
+        int cw=rendered.PixelWidth,ch=rendered.PixelHeight;
+        var oldCrop=new ushort[cw*ch*3];
+        for(int y=0;y<ch;y++)Array.Copy(full,3*((41+y)*320+96),oldCrop,3*y*cw,3*cw);
+        Assert13(cw==128&&ch==125&&!oldCrop.SequenceEqual(result),"Crop before wavelets");
+        Export("crop13.tif");
+        Assert13(Frame.Open("crop13.tif",100).pixels.SequenceEqual(result),"Crop export");
+        await PanelShot("crop","MASK");
+        await Render(raw,clean,true);
+        Assert13(full.SequenceEqual(result),"Clear crop restores original basis");
+        var state=new State();
+        var auto=new Layer();auto.v[3]=1;auto.v[10]=48;auto.v[15]=.18f;auto.v[13]=.22f;
+        var manual=new Layer();manual.v[0]=1;manual.v[15]=-.45f;
+        state.layers.Add(auto);state.layers.Add(manual);state.active=1;
+        Point a=new Point(.4,.50),b=new Point(.6,.50);
+        int center=103*raw.w+160;
+        using(var stroke=new Stroke(raw,manual)){
+            stroke.Line(a,b,36,25,50,true);stroke.Line(b,a,36,25,50,true);
+            Assert13(manual.alpha[center]==128,"Opacity once per gesture");
+        }
+        using(var stroke=new Stroke(raw,manual))stroke.Line(a,b,36,25,50,true);
+        Assert13(manual.alpha[center]==192,"Repeated strokes accumulate");
+        using(var stroke=new Stroke(raw,manual))stroke.Line(a,b,36,25,50,false);
+        Assert13(manual.alpha[center]==96,"Erase");
+        using(var stroke=new Stroke(raw,auto))stroke.Line(a,b,16,25,100,false);
+        Assert13(auto.alpha[center]==0&&auto.alpha[0]==255,"Automatic subtraction");
+        var editor=new LayerEditor(raw,state.Clone()){Owner=this};
+        editor.Show();
+        await editor.Screens();
+        editor.Close();
+        await Render(raw,state,true);var layered=result;
+        Save("local.pswin",true);Save("rules.ppwin",false);
+        await Load("rules.ppwin",false);
+        Assert13(current.layers.Count==1&&current.layers[0].alpha==null&&!current.layers[0].Manual&&!result.SequenceEqual(layered),"Preset strips local masks");
+        await Load("local.pswin",true);
+        Assert13(current.layers.Count==2&&current.layers[1].alpha[center]==96&&current.layers[0].alpha[center]==0&&result.SequenceEqual(layered),"Project preserves all masks and pixels");
+        await Open("Saturn.jpg",50);looks.SelectedIndex=4;strength.Value=45;
+        await Look(4);await PanelShot("saturn","PRESET","COLOR");
+        await PanelShot("export","DETAIL AND FINISH");
+    }
+}

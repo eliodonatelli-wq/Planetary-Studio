@@ -20,9 +20,18 @@ partial class Studio {
         quality.Children.Add(path);
         quality.Children.Add(new Line{Stroke=Brushes.Gold,X1=cut,X2=cut,Y1=0,Y2=86});
     }
+    ComboBox target=new ComboBox{ItemsSource=new[]{"Planet / Disk","Lunar Surface"},SelectedIndex=0};
+    ComboBox bayer=new ComboBox{ItemsSource=new[]{"Bayer: Auto","Bayer: Mono","Bayer: RGGB","Bayer: GRBG","Bayer: GBRG","Bayer: BGGR"},SelectedIndex=0};
     void QualityPanel(){
         Label("QUALITY  /  ranked best to worst");
+        panel.Children.Add(target);panel.Children.Add(bayer);
         panel.Children.Add(quality);
+        target.SelectionChanged+=delegate{
+            bool planet=target.SelectedIndex==0;
+            if(!planet){autoPick.IsChecked=false;alignment.IsChecked=false;drizzle.SelectedIndex=0;}
+            autoPick.IsEnabled=alignment.IsEnabled=drizzle.IsEnabled=pixfrac.IsEnabled=planet;
+        };
+        panel.Children.Add(new TextBlock{Text="Set before Open or Restack",Foreground=Brushes.LightSkyBlue});
         autoPick=Toggle("Auto frame count (32+ valid)");
         percent=ControlFor("Best valid frames (%)",1,100,50);
         percent.ValueChanged+=delegate{Plot();};
@@ -67,18 +76,14 @@ partial class Studio {
         for(int i=0;i<29;i++)if(control[i]!=null)control[i].Value=current.tools[i];
         flipX.IsChecked=current.tools[10]!=0;flipY.IsChecked=current.tools[11]!=0;
         classic.IsChecked=current.tools[28]!=0;
-        for(int i=1;i<25;i++)mixer[i].Value=current.extra[i]*100;
-        selectLuma.IsChecked=current.extra[25]!=0;
-        for(int i=26;i<29;i++)mixer[i].Value=current.extra[25]!=0?current.extra[i]:(i==26?0:i==27?100:50);
+        for(int i=1;i<22;i++)mixer[i].Value=current.extra[i]*100;
         black.Value=current.extra[0]*10;
     }
     void ReadTools(State s){
         for(int i=0;i<29;i++)if(control[i]!=null)s.tools[i]=(float)control[i].Value;
         s.tools[10]=flipX.IsChecked==true?1:0;s.tools[11]=flipY.IsChecked==true?1:0;
         s.tools[28]=classic.IsChecked==true?1:0;
-        for(int i=1;i<25;i++)s.extra[i]=(float)mixer[i].Value/100;
-        s.extra[25]=selectLuma.IsChecked==true?1:0;
-        for(int i=26;i<29;i++)s.extra[i]=(float)mixer[i].Value;
+        for(int i=1;i<22;i++)s.extra[i]=(float)mixer[i].Value/100;
         s.extra[0]=(float)black.Value/10;
     }
     async Task Region(bool mask){
@@ -115,7 +120,7 @@ partial class Studio {
         };
         if(dialog.ShowDialog()==true)await Render(raw,s,true);
     }
-    CheckBox autoPick,selectLuma;
+    CheckBox autoPick;
     Slider[] mixer=new Slider[29];
     [System.Runtime.InteropServices.DllImport("Engine.dll",ExactSpelling=true,CharSet=System.Runtime.InteropServices.CharSet.Unicode)]
     static extern IntPtr writeFits(string path,int w,int h,int count,ushort[] data);
@@ -152,12 +157,5 @@ partial class Studio {
         int i=1;
         foreach(string band in new[]{"Red","Orange","Yellow","Green","Cyan","Blue","Magenta"})
             foreach(string axis in new[]{"hue","saturation","brightness"})mixer[i++]=ControlFor(band+" "+axis,-100,100,0);
-        Label("SELECTIVE COLOR");
-        selectLuma=Toggle("Select by luminance");
-        mixer[26]=ControlFor("Low",0,100,0);mixer[27]=ControlFor("High",0,100,100);
-        mixer[28]=ControlFor("Feather",0,100,50);
-        mixer[22]=ControlFor("Temperature",-100,100,0);
-        mixer[23]=ControlFor("Saturation",-100,100,0);
-        mixer[24]=ControlFor("Tint",-100,100,0);
     }
 }

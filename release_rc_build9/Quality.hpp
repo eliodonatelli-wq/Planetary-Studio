@@ -9,11 +9,12 @@ enum class Flag { valid, clipped, missing };
 struct Frame { unsigned index; Flag flag; double score=0; double cx=0,cy=0,rx=0,ry=0; };
 class Analyzer {
  int w,h,channels,depth,bytes,sourceWidth;
+ bool surface;
  std::vector<unsigned> gray;
  std::vector<int> rows,cols;
  public:
- explicit Analyzer(const ser::Metadata &m):w(m.width/2),h(m.height/2),channels(m.channels),depth(m.bit_depth),
- bytes(m.bit_depth>8?2:1),sourceWidth(m.width),gray(w*h),rows(h),cols(w){}
+ explicit Analyzer(const ser::Metadata &m,bool surface_=false):w(m.width/2),h(m.height/2),channels(m.channels),depth(m.bit_depth),
+ bytes(m.bit_depth>8?2:1),sourceWidth(m.width),surface(surface_),gray(w*h),rows(h),cols(w){}
  Frame operator()(unsigned index,const std::vector<uint8_t>& raw){
    Frame a{index,Flag::missing};
    if(w<8||h<8)return a;
@@ -29,6 +30,24 @@ class Analyzer {
    }
    auto quantile=[&](size_t n){size_t sum=0; for(unsigned i=0;i<256;i++){sum+=histogram[i];if(sum>n)return i;}return 255u;};
    unsigned bg=quantile(gray.size()/10), top=quantile(gray.size()*99/100);
+   if(surface){
+       // A lunar close-up may fill every pixel. Rank texture/contrast rather than
+       // measuring an imaginary limb; preserve a stable registration reference.
+       if(top<8||top<bg+4)return a;
+       double energy=0,light=0;unsigned n=0;
+       const unsigned gate=std::max(3u,top/16);
+       for(int y=3;y<h-3;y+=2)for(int x=3;x<w-3;x+=2){
+           const int i=y*w+x;if(gray[i]<gate)continue;
+           auto g=[&](int j){return int(gray[j]);};
+           const int dx=(g(i+2-w)+2*g(i+2)+g(i+2+w))-(g(i-2-w)+2*g(i-2)+g(i-2+w));
+           const int dy=(g(i+2*w-1)+2*g(i+2*w)+g(i+2*w+1))-(g(i-2*w-1)+2*g(i-2*w)+g(i-2*w+1));
+           energy+=double(dx)*dx+double(dy)*dy;light+=gray[i];++n;
+       }
+       if(n<32||light<=0||energy<=0)return a;
+       a.cx=double(w)-.5;a.cy=double(h)-.5;a.rx=w-4;a.ry=h-4;
+       a.flag=Flag::valid;a.score=energy*n/(light*light);
+       return a;
+   }
    if(top<bg+9)return a;
    unsigned gate=bg+std::max(5u,(top-bg)*18/100);
    std::fill(rows.begin(),rows.end(),0);std::fill(cols.begin(),cols.end(),0);

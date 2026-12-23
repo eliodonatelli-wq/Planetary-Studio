@@ -7,13 +7,13 @@ struct SelectiveColor {
     using Pixel=std::array<uint16_t,3>;
     struct HSV {float h,s;};
     bool sampled=false,byLuma=false,enabled=true;
-    bool inverted=false;
+    bool inverted=false,manual=false;
     Pixel sample{};
     std::shared_ptr<ColorBrush> brush;
     float range=24,feather=50,lo=0,hi=100;
     float hue=0,sat=0,light=0,temp=0,tint=0;
-    bool ready()const{return byLuma||sampled;}
-    bool active()const{return enabled&&ready()&&(hue!=0||sat!=0||light!=0||temp!=0||tint!=0);}
+    bool ready()const{return manual||byLuma||sampled;}
+    bool active()const{return enabled&&ready()&&(!manual||bool(brush))&&(hue!=0||sat!=0||light!=0||temp!=0||tint!=0);}
     static float luma(const Pixel& p){return .2126f*p[0]+.7152f*p[1]+.0722f*p[2];}
     static HSV hsv(const Pixel& p){
         const float r=p[0],g=p[1],b=p[2];
@@ -39,6 +39,7 @@ struct SelectiveColor {
         const float center;
         explicit Render(const SelectiveColor& x):s(x),center(hsv(x.sample).h){}
         float weight(const Pixel& p)const{
+            if(s.manual)return 1.f; // Only the manually painted mask determines selection.
             if(!s.ready()||luma(p)<=0)return 0;
             const float selected=s.weight(p,center);
             return s.inverted?1.f-selected:selected;

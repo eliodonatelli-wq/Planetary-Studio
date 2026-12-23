@@ -9,6 +9,7 @@
 #include "SelectiveColor.hpp"
 #include "Deblur.hpp"
 #include "ColorReference.hpp"
+#include "Crop.hpp"
 namespace planetary::finish {
 struct DetailMask {
     // Centre and semi-axes in source stack pixels; rotation is in image coordinates.
@@ -42,6 +43,13 @@ enum class ColorView { Normal, Sample, Mask, MaskOverlay };
 class Pipeline {
     const stack::Result& raw;
     quality::Frame disk;
+    // Mask and brush coordinates remain tied to the immutable source stack.
+    int offsetX=0,offsetY=0,sourceW=0,sourceH=0;
+    float brushWeight(const SelectiveColor::Render& layer,size_t j)const{
+        if(!layer.s.brush)return layer.s.manual?0.f:1.f;
+        const size_t sourceIndex=(j/raw.w+offsetY)*sourceW+j%raw.w+offsetX;
+        return layer.s.brush->at(sourceIndex,sourceW,sourceH);
+    }
     std::shared_ptr<const colorref::Look> cachedReference;
     int cachedReferencePercent=0;
     float cachedReferenceTemperature=0, cachedReferenceTint=0;
@@ -111,7 +119,10 @@ class Pipeline {
     Wavelet waveletMap;
     GaussianBands gaussianMap;bool cachedGaussian=false;
 public:
-    Pipeline(const stack::Result& r,quality::Frame disk_):raw(r),disk(disk_){}
+    Pipeline(const stack::Result& r,quality::Frame disk_,int x=0,int y=0,int fullW=0,int fullH=0)
+        :raw(r),disk(disk_),offsetX(x),offsetY(y),sourceW(fullW?fullW:r.w),sourceH(fullH?fullH:r.h){
+        disk.cx-=offsetX;disk.cy-=offsetY;
+    }
     const stack::Result& input(int radius,int mix=100,DenoiseMode mode=DenoiseMode::Off,int amount=0){
         const auto& base=prepared(mode,amount);
         mix=std::clamp(mix,0,100);
@@ -149,14 +160,15 @@ public:
                 auto next=colorref::apply(balanced,disk,*t.colorReference,colorPercent);
                 referencePipeline.reset();
                 referenceImage=std::move(next);
-                referencePipeline=std::make_unique<Pipeline>(*referenceImage,disk);
+                auto sourceDisk=disk;sourceDisk.cx+=offsetX;sourceDisk.cy+=offsetY;
+                referencePipeline=std::make_unique<Pipeline>(*referenceImage,sourceDisk,offsetX,offsetY,sourceW,sourceH);
                 cachedReference=t.colorReference;cachedReferencePercent=colorPercent;cachedReferenceTemperature=t.temperature;cachedReferenceTint=t.tint;
             }
             t.colorReference.reset();t.colorReferencePercent=0;t.temperature=0;t.tint=0;
             return referencePipeline->render(std::move(t),mode);
         }
         const int mix=std::clamp(t.deconvolutionMixPercent,0,100);
-        const int radius=mix>0&&raw.w<=2048&&raw.h<=2048?std::max(0,t.radiusTenths):0;
+        const int radius=mix>0&&raw.w>=2&&raw.h>=2&&raw.w<=2048&&raw.h<=2048?std::max(0,t.radiusTenths):0;
         const int strength=allowDeblur(raw,disk)?std::clamp(t.aiDeconvolution,0,3200):0;
         const int mapRadius=strength>0?-2:radius;
         const int mapMix=strength>0?strength:radius>0?mix:0;
@@ -196,7 +208,7 @@ public:
         for(size_t j=0;j<base.pixels.size()/3;j++){
             float weight=1;
             if(useMask){
-                double dx=j%base.w+.5-t.mask.x,dy=j/base.w+.5-t.mask.y;
+                double dx=j%base.w+.5+offsetX-t.mask.x,dy=j/base.w+.5+offsetY-t.mask.y;
                 float rho=std::hypot((cs*dx+sn*dy)/t.mask.rx,(-sn*dx+cs*dy)/t.mask.ry);
                 float softWidth=feather+protect;
                 weight=softWidth>0 ? Contrast::soft((1.f-rho)/softWidth) : float(rho<=1.f);
@@ -215,7 +227,7 @@ public:
             for(int c=0;c<3;c++)if(curveOn[c+1])p[c]=ToneCurve::channel(p[c],curveTable[c+1]);
             if(curveOn[4]||curveOn[5])ToneCurve::applyColor(p,curveOn[4]?&curveTable[4]:nullptr,curveOn[5]?&curveTable[5]:nullptr);
             if(mode==ColorView::Mask||mode==ColorView::MaskOverlay){
-                const auto m=uint16_t(std::lround(65535.f*maskSelection.weight(p)*(maskSelection.s.brush?maskSelection.s.brush->at(j,base.w,base.h):1.f)));
+                const auto m=uint16_t(std::lround(65535.f*maskSelection.weight(p)*brushWeight(maskSelection,j)));
                 if(mode==ColorView::Mask)p={m,m,m};
                 else {
                     // Red veil on selected pixels only; no dark overlay elsewhere.
@@ -227,7 +239,7 @@ public:
                 if(recolor){
                     // Evaluate all masks on the same input; a hue edit cannot retarget another mask.
                     const auto inputColor=p;
-                    for(const auto& layer:corrections)layer.apply(p,layer.weight(inputColor)*(layer.s.brush?layer.s.brush->at(j,base.w,base.h):1.f));
+                    for(const auto& layer:corrections)layer.apply(p,layer.weight(inputColor)*brushWeight(layer,j));
                 }
                 if(!finishing)black.apply(p);
             }

@@ -12,11 +12,11 @@ using Microsoft.Win32;
 
 partial class Studio : Window {
     [DllImport("Engine.dll", ExactSpelling=true, CharSet=CharSet.Unicode)]
-    static extern IntPtr analyze(string path,int percent,[In,Out]int[] info,[Out]ushort[] pixels,float scale,float fraction,int local,[Out]float[] scores);
+    static extern IntPtr analyze(string path,int percent,[In,Out]int[] info,[Out]ushort[] pixels,float scale,float fraction,int local,[Out]float[] scores,int surface,int bayer);
     [DllImport("Engine.dll", ExactSpelling=true, CharSet=CharSet.Unicode)]
     static extern IntPtr video(string path,string temp);
     [DllImport("Engine.dll", ExactSpelling=true)]
-    static extern IntPtr process(int w,int h,ushort[] input,int[] settings,string lut,[Out]ushort[] output,float[] parameters,[Out]int[] dims);
+    static extern IntPtr process(int w,int h,ushort[] input,int[] settings,string lut,[Out]ushort[] output,float[] parameters,[Out]int[] dims,float[] layers,int count,byte[] masks,int length,int active,int view);
     static void Check(IntPtr error){
         if(error!=IntPtr.Zero) throw new Exception(Marshal.PtrToStringAnsi(error));
     }
@@ -32,14 +32,14 @@ partial class Studio : Window {
         public BitmapSource Bitmap(ushort[] data){
             return BitmapSource.Create(w,h,96,96,PixelFormats.Rgb48,null,data,w*6);
         }
-        public static Frame Open(string path,int percent,float scale=1,float fraction=.78f,int local=0){
+        public static Frame Open(string path,int percent,float scale=1,float fraction=.78f,int local=0,int surface=0,int pattern=0){
             string ext=Path.GetExtension(path).ToLowerInvariant();
             if(new[]{".avi",".mp4",".mov",".wmv",".m4v"}.Contains(ext)){
                 string temp=Path.GetTempFileName();
-                try{Check(video(path,temp));var r=Stack(temp,percent,scale,fraction,local);r.source=path;return r;}
+                try{Check(video(path,temp));var r=Stack(temp,percent,scale,fraction,local,surface);r.source=path;return r;}
                 finally{File.Delete(temp);}
             }
-            if(ext==".ser")return Stack(path,percent,scale,fraction,local);
+            if(ext==".ser")return Stack(path,percent,scale,fraction,local,surface,pattern);
             using(var file=File.OpenRead(path)){
                 var bmp=BitmapDecoder.Create(file,BitmapCreateOptions.PreservePixelFormat,BitmapCacheOption.OnLoad).Frames[0];
                 var frame=new Frame(bmp.PixelWidth,bmp.PixelHeight);
@@ -47,18 +47,20 @@ partial class Studio : Window {
                 return frame;
             }
         }
-        static Frame Stack(string path,int percent,float scale=1,float fraction=.78f,int local=0){
-            int[] info=new int[5];
-            Check(analyze(path,percent,info,null,scale,fraction,local,null));
+        static Frame Stack(string path,int percent,float scale=1,float fraction=.78f,int local=0,int surface=0,int pattern=0){
+            int[] info=new int[7];
+            Check(analyze(path,percent,info,null,scale,fraction,local,null,surface,pattern));
             var frame=new Frame(info[0],info[1]);
             frame.scores=new float[256];frame.source=path;
-            Check(analyze(path,percent,info,frame.pixels,scale,fraction,local,frame.scores));
+            Check(analyze(path,percent,info,frame.pixels,scale,fraction,local,frame.scores,surface,pattern));
             frame.count=info[2];frame.valid=info[3];
+            if(surface!=0)frame.note+="  Lunar Surface";
+            if(info[5]==1)frame.note+="  "+(info[6]==0?"Mono":info[6]>=8&&info[6]<=11?new[]{"RGGB","GRBG","GBRG","BGGR"}[info[6]-8]:"Other");
             frame.note+="    Stacked "+info[2]+" / "+info[3]+" valid of "+info[4];
             return frame;
         }
     }
-    class State {
+    partial class State {
         public int[] values=new int[12];
         public string lut="Jupiter.cube";
         public float[][] curves=Defaults();
@@ -74,7 +76,7 @@ partial class Studio : Window {
             }
             return data;
         }
-        public State Clone(){return new State{tools=(float[])tools.Clone(),curves=Copy(curves),extra=(float[])extra.Clone(),values=(int[])values.Clone(),lut=lut};}
+        public State Clone(){return new State{layers=layers.Select(l=>l.Clone()).ToList(),active=active,tools=(float[])tools.Clone(),curves=Copy(curves),extra=(float[])extra.Clone(),values=(int[])values.Clone(),lut=lut};}
     }
     Frame raw;
     State current=new State();
@@ -121,7 +123,7 @@ partial class Studio : Window {
         return d.ShowDialog(this)==true?d.FileName:null;
     }
     Studio(){
-        Title="Planetary Studio   /   Windows x64 preview";
+        Title="Planetary Studio   /   Windows x64 RC13";
         Width=Math.Min(1280,SystemParameters.WorkArea.Width);Height=Math.Min(900,SystemParameters.WorkArea.Height);
         Background=new SolidColorBrush(Color.FromRgb(14,18,26));Foreground=Brushes.White;
         var dock=new DockPanel();Content=dock;
@@ -129,7 +131,7 @@ partial class Studio : Window {
         DockPanel.SetDock(bar,Dock.Top);dock.Children.Add(bar);
         DockPanel.SetDock(status,Dock.Bottom);dock.Children.Add(status);
         groups=panel;
-        var scroll=new ScrollViewer{Content=panel,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,Background=new SolidColorBrush(Color.FromRgb(29,36,49))};
+        scroll=new ScrollViewer{Content=panel,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,Background=new SolidColorBrush(Color.FromRgb(29,36,49))};
         DockPanel.SetDock(scroll,Dock.Right);dock.Children.Add(scroll);dock.Children.Add(preview);
         ButtonFor(bar,"Open + stack",async delegate{
             var p=Pick("SER, video or image|*.ser;*.avi;*.mp4;*.mov;*.wmv;*.m4v;*.tif;*.tiff;*.png;*.jpg;*.jpeg;*.bmp",false);
@@ -140,11 +142,19 @@ partial class Studio : Window {
         ButtonFor(bar,"Apply",async delegate{await Apply();});
         ButtonFor(bar,"Undo",async delegate{if(undo.Count>0){await Render(raw,undo.Peek(),false);undo.Pop();}});
         ButtonFor(bar,"Reset",async delegate{await Render(raw,new State(),true);});
-        ButtonFor(bar,"Export",async delegate{var p=Pick("RGB 16-bit TIFF|*.tif|RGB 16-bit PNG|*.png|FITS|*.fits|JPEG|*.jpg",true);if(p!=null)Export(p);await Task.Yield();});
+        var format=new ComboBox{ItemsSource=new[]{"TIFF 16-bit","PNG 16-bit","FITS 16-bit","JPEG 8-bit"},SelectedIndex=0,Margin=new Thickness(3),VerticalContentAlignment=VerticalAlignment.Center};
+        bar.Children.Add(format);
+        ButtonFor(bar,"Export",async delegate{
+            var filter=new[]{"RGB 16-bit TIFF|*.tif","RGB 16-bit PNG|*.png","FITS|*.fits","JPEG|*.jpg"};
+            var p=Pick(filter[format.SelectedIndex],true);if(p!=null)Export(p);await Task.Yield();
+        });
         ButtonFor(bar,"Before / After",delegate{
             if(raw!=null)preview.Source=preview.Source==rendered?raw.Bitmap(raw.pixels):rendered;
             return Task.FromResult(0);
         });
+        Jump(bar,"Mixer","COLOR MIXER",scroll);
+        ButtonFor(bar,"Selective Color",EditLayers);
+        Jump(bar,"Curves","CURVES",scroll);
         QualityPanel();
         for(int i=0;i<12;i++){
             if(i==0)Label("GAUSSIAN WAVELETS");
@@ -169,7 +179,7 @@ partial class Studio : Window {
         CurvePanel();
         AdvancedPanel();
         Label("PRESET GALLERY");
-        var looks=new ComboBox{ItemsSource=titles,SelectedIndex=0,Margin=new Thickness(3)};
+        looks=new ComboBox{ItemsSource=titles,SelectedIndex=0,Margin=new Thickness(3)};
         panel.Children.Add(looks);
         ButtonFor(panel,"Apply selected look",async delegate{await Look(looks.SelectedIndex);});
         strength=ControlFor("Strength (%)",0,200,100);panel.Children.Add(colorOnly);
@@ -180,7 +190,7 @@ partial class Studio : Window {
         Sync();
     }
     State Recipe(State source){
-        var s=source.Clone();
+        var s=source.Portable();
         float scale=(float)strength.Value/100;
         for(int i=0;i<12;i++){
             if(i<7&&colorOnly.IsChecked==true)s.values[i]=current.values[i];
@@ -188,6 +198,9 @@ partial class Studio : Window {
         }
         if(colorOnly.IsChecked==true)s.tools=(float[])current.tools.Clone();
         else foreach(int i in new[]{21,22,23,24,26,27})s.tools[i]=Math.Min(100,(int)(s.tools[i]*scale));
+        foreach(var l in s.layers)for(int j=12;j<=16;j++){
+            float limit=j==12?180:1;l.v[j]=Math.Max(-limit,Math.Min(limit,l.v[j]*scale));
+        }
         s.extra[0]*=scale;
         for(int i=1;i<=24;i++)s.extra[i]=Math.Max(-1,Math.Min(1,s.extra[i]*scale));
         for(int c=0;c<6;c++){
@@ -209,7 +222,7 @@ partial class Studio : Window {
             for(int c=0;c<3;c++,t/=n)grid[3*i+c]=(ushort)((t%n)*65535/(n-1));
         }
         var v=new int[12];Array.Copy(s.values,7,v,7,4);
-        Check(process(n,n*n,grid,v,"",dst,null,null));
+        Check(process(n,n*n,grid,v,"",dst,null,null,null,0,null,0,0,0));
         using(var file=new StreamWriter(path)){
             file.WriteLine("LUT_3D_SIZE 17");
             for(int i=0;i<dst.Length;i+=3)
@@ -235,7 +248,8 @@ partial class Studio : Window {
         float scale=1+.5f*drizzle.SelectedIndex,fraction=(float)pixfrac.Value/100;
         int local=alignment.IsChecked==true?1:0;
         if(autoPick.IsChecked==true)best=0;
-        var f=await Task.Run(()=>Frame.Open(path,best,scale,fraction,local));
+        int lunar=target.SelectedIndex,pattern=bayer.SelectedIndex;
+        var f=await Task.Run(()=>Frame.Open(path,best,scale,fraction,local,lunar,pattern));
         if(best==0&&f.scores!=null)percent.Value=Math.Max(1,Math.Round(100.0*f.count/f.valid));
         f.note=Path.GetFileName(path)+"    "+f.note;
         await Render(f,new State(),false);
@@ -243,10 +257,8 @@ partial class Studio : Window {
     async Task Render(Frame f,State s,bool remember){
         if(f==null)throw new Exception("Open an image first.");
         status.Text="Processing...";
-        var output=new ushort[f.pixels.Length];
-        string lut=!Path.IsPathRooted(s.lut)?Path.Combine(AppDomain.CurrentDomain.BaseDirectory,s.lut):s.lut;
         int[] dims=new int[2];
-        await Task.Run(()=>Check(process(f.w,f.h,f.pixels,s.values,lut,output,s.Pack(),dims)));
+        var output=await Task.Run(()=>Calculate(f,s,dims,0));
         Array.Resize(ref output,dims[0]*dims[1]*3);
         rendered=BitmapSource.Create(dims[0],dims[1],96,96,PixelFormats.Rgb48,null,output,dims[0]*6);
         preview.Source=rendered;
@@ -269,9 +281,11 @@ partial class Studio : Window {
     void Save(string path,bool project){
         if(raw==null)throw new Exception("Open an image first.");
         using(var b=new BinaryWriter(File.Create(path))){
-            b.Write(project?"PSWIN4":"PPWIN3");
+            State snapshot=project?current:current.Portable();
+            b.Write(project?"PSWIN5":"PPWIN4");
+            snapshot.WriteLayers(b);
             if(project)b.Write(raw.count);
-            foreach(float f in current.Pack())b.Write(f);
+            foreach(float f in snapshot.Pack())b.Write(f);
             foreach(int v in current.values)b.Write(v);
             b.Write(current.lut);
             if(project){
@@ -285,8 +299,12 @@ partial class Studio : Window {
         Frame frame=raw;var s=new State();
         using(var b=new BinaryReader(File.OpenRead(path))){
             string prefix=project?"PSWIN":"PPWIN";
-            if(b.BaseStream.Length>49000000)throw new Exception("Invalid length.");
+            if(b.BaseStream.Length>310000000)throw new Exception("Invalid length.");
             string format=b.ReadString();
+            if(format==(project?"PSWIN5":"PPWIN4")){
+                s.ReadLayers(b,project);
+                format=project?"PSWIN4":"PPWIN3";
+            }
             int count=1;
             if(project&&format=="PSWIN4"){
                 count=b.ReadInt32();if(count<1)throw new Exception("Invalid count");format="PSWIN3";
@@ -425,6 +443,7 @@ partial class Studio : Window {
             new FileInfo("test.fits").Length%2880!=0||File.ReadAllBytes("test.fits")[0]!=83)throw new Exception("Other exports");
         var photo=Photo("test.png");
         if(photo.Length!=15)throw new Exception("Photo palette");
+        await Smoke13();
         File.AppendAllText("smoke.log","PNG FITS JPEG photo, drizzle, quality, local stack, geometry, six curves, undo, Color Only, factory reload, custom cube, neutral, WPF, Gaussian, LUT, preset, project and RGB48 TIFF OK");
     }
     [STAThread] public static int Main(string[] args){

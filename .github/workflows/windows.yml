@@ -2,12 +2,12 @@ name: Windows preview
 on:
   workflow_dispatch:
   push:
-    branches: [windows-color10]
+    branches: [windows-rc13]
 permissions:
   contents: read
 jobs:
   preview:
-    if: github.repository == 'eliodonatelli-wq/Planetary-Studio' && github.ref == 'refs/heads/windows-color10' && (github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'Run Windows preview manually')
+    if: github.repository == 'eliodonatelli-wq/Planetary-Studio' && github.ref == 'refs/heads/windows-rc13' && (github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'Run Windows preview manually')
     runs-on: windows-2022
     timeout-minutes: 12
     steps:
@@ -42,11 +42,11 @@ jobs:
           }
       - uses: actions/upload-artifact@v4
         with:
-          name: Planetary-Studio-Windows-x64
+          name: Planetary-Studio-Windows-x64-RC13
           path: package/
           retention-days: 7
       - uses: actions/upload-artifact@v4
         with:
           name: Windows-UI-smoke
-          path: window.png
-          retention-days: 1
+          path: figures/*.png
+          retention-days: 7

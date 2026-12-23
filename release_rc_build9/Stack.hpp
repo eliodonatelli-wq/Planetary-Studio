@@ -19,11 +19,12 @@ inline double peak(double a,double b,double c){
     return d < -1e-8 ? std::clamp(.5*(a-c)/d,-.5,.5) : 0.;
 }
 template<class Source,class Report>
-Result run(Source& reader,const std::vector<quality::Frame>& rank,size_t n,const std::atomic_bool& stop,Report report,bool local=false,float scale=1.f,float pixfrac=.78f){
+Result run(Source& reader,const std::vector<quality::Frame>& rank,size_t n,const std::atomic_bool& stop,Report report,bool local=false,float scale=1.f,float pixfrac=.78f,bool surface=false){
     const auto &m=reader.metadata();const int w=m.width,h=m.height,bw=w/2,bh=h/2;
     const unsigned depth=m.bit_depth,bytes=depth>8?2:1, channels=m.channels,kind=static_cast<int>(m.color);
     if(w<16||h<16||uint64_t(w)*h>(reader.compressed()?8400000:8000000))throw std::runtime_error("Image dimensions are not supported.");
     if(!n||n>rank.size())throw std::runtime_error("Invalid frame selection.");
+    if(surface&&(local||scale!=1.f))throw std::runtime_error("Lunar Surface uses global alignment at native scale.");
     if(!(kind==0||(kind>=8&&kind<=11)||kind==100||kind==101))throw std::runtime_error("Unsupported mosaic format.");
     const size_t area=size_t(w)*h;const float norm=1.f/((1u<<depth)-1);
     Result out{w,h,n,{}};
@@ -32,6 +33,14 @@ Result run(Source& reader,const std::vector<quality::Frame>& rank,size_t n,const
     if(scale!=1.f&&!(pixfrac>=.25f&&pixfrac<=1.f))throw std::runtime_error("Pixfrac must be between 0.25 and 1.00.");
     auto drizzle=scale!=1.f?std::make_unique<Drizzle>(w,h,scale,pixfrac):nullptr;
     std::vector<uint8_t> raw(m.frame_bytes);std::vector<float> rgb(area*3),sum(area*3),g(size_t(bw)*bh),ref;
+    std::vector<float> feature(surface?g.size():0),refFeature;
+    auto buildFeature=[&]{
+        if(!surface)return;
+        for(int y=2;y<bh-2;++y)for(int x=2;x<bw-2;++x){
+            const auto j=size_t(y)*bw+x;
+            feature[j]=g[j]-.25f*(g[j-2]+g[j+2]+g[j-2*bw]+g[j+2*bw]);
+        }
+    };
     std::vector<unsigned> coverage(area);
     constexpr int pattern[4][4]={{0,1,1,2},{1,0,2,1},{1,2,0,1},{2,1,1,0}};
     auto val=[&](size_t k){const size_t j=k*bytes;return unsigned(raw[j])+(bytes==2?(unsigned(raw[j+1])<<8):0);};
@@ -81,25 +90,45 @@ Result run(Source& reader,const std::vector<quality::Frame>& rank,size_t n,const
     }
     for(size_t i=0;i<n;i++){
        if(stop)return {};
-       const auto f=readOrder.empty()?rank[i]:readOrder[i];reader.read_frame(f.index,raw);fill();
+       const auto f=readOrder.empty()?rank[i]:readOrder[i];reader.read_frame(f.index,raw);fill();buildFeature();
        float sx=0,sy=0;
-       if(i==0){ref=g;}
+       if(i==0){ref=g;if(surface)refFeature=feature;}
        else {
           int x0=std::lround((f.cx-.5)/2)-cx, y0=std::lround((f.cy-.5)/2)-cy;
-          auto score=[&](int u,int v){
-             if(cx+u-dx<0||cy+v-dy<0||cx+u+dx>=bw||cy+v+dy>=bh)return -2.;
+          auto score=[&](int u,int v,bool useFeatures=false,int stride=3){
+             const int border=useFeatures?2:0;
+             if(cx+u-dx<border||cy+v-dy<border||cx+u+dx>=bw-border||cy+v+dy>=bh-border)return -2.;
              double a=0,b=0,c=0,d=0,e=0;int k=0;
-             for(int y=cy-dy;y<=cy+dy;y+=3)for(int x=cx-dx;x<=cx+dx;x+=3){
-                float p=ref[y*bw+x],q=g[(y+v)*bw+x+u];a+=p;b+=q;c+=p*p;d+=q*q;e+=p*q;k++;
+             const auto& base=useFeatures?refFeature:ref;
+             const auto& current=useFeatures?feature:g;
+             for(int y=cy-dy;y<=cy+dy;y+=stride)for(int x=cx-dx;x<=cx+dx;x+=stride){
+                float p=base[y*bw+x],q=current[(y+v)*bw+x+u];a+=p;b+=q;c+=p*p;d+=q*q;e+=p*q;k++;
              }
              return (k*e-a*b)/std::sqrt(std::max(1e-12,(k*c-a*a)*(k*d-b*b)));
           };
           double best=-2;int bx=x0,by=y0;
-          for(int y=y0-3;y<=y0+3;y++)for(int x=x0-3;x<=x0+3;x++){
-              double s=score(x,y);if(s>best){best=s;bx=x;by=y;}
+          if(surface){
+              // A wide coarse search on structure, followed by crater/high-pass
+              // correlation at every nearby shift and subpixel peak refinement.
+              const int mx=std::max(0,std::min({64,cx-dx-3,bw-cx-dx-4}));
+              const int my=std::max(0,std::min({64,cy-dy-3,bh-cy-dy-4}));
+              for(int y=-my;y<=my;y+=4)for(int x=-mx;x<=mx;x+=4){
+                  const double s=score(x,y,false,5);if(s>best){best=s;bx=x;by=y;}
+              }
+              const int coarseX=bx,coarseY=by;best=-2;
+              for(int y=std::max(-my,coarseY-5);y<=std::min(my,coarseY+5);++y)
+                  for(int x=std::max(-mx,coarseX-5);x<=std::min(mx,coarseX+5);++x){
+                      const double s=score(x,y,true);if(s>best){best=s;bx=x;by=y;}
+                  }
+              // Never average an unregistered surface on top of the reference.
+              if(best<.20){--out.count;if((i%24)==23)report(i+1,n);continue;}
+          }else{
+              for(int y=y0-3;y<=y0+3;y++)for(int x=x0-3;x<=x0+3;x++){
+                  double s=score(x,y);if(s>best){best=s;bx=x;by=y;}
+              }
+              if(best<=-2)throw std::runtime_error("No overlap to align the disk.");
           }
-          if(best<=-2)throw std::runtime_error("No overlap to align the disk.");
-          double al=score(bx-1,by),ar=score(bx+1,by),au=score(bx,by-1),ad=score(bx,by+1);
+          double al=score(bx-1,by,surface),ar=score(bx+1,by,surface),au=score(bx,by-1,surface),ad=score(bx,by+1,surface);
           sx=2*(bx+((al>-2&&ar>-2)?peak(al,best,ar):0));
           sy=2*(by+((au>-2&&ad>-2)?peak(au,best,ad):0));
        }
@@ -151,6 +180,22 @@ Result run(Source& reader,const std::vector<quality::Frame>& rank,size_t n,const
           continue;
           }
        }
+       if(surface){
+           // Include the complete reference frame. Clamped neighbours at exact
+           // borders avoid an artificial black line on lunar surface images.
+           for(int y=0;y<h;++y)for(int x=0;x<w;++x){
+               const float fx=x+sx,fy=y+sy;
+               if(fx<0||fy<0||fx>w-1||fy>h-1)continue;
+               const int u=std::floor(fx),v=std::floor(fy),u1=std::min(u+1,w-1),v1=std::min(v+1,h-1);
+               const float a=fx-u,b=fy-v;
+               const int k=y*w+x;coverage[k]++;
+               for(int c=0;c<3;c++)
+                   sum[3*k+c]+=(1-b)*((1-a)*rgb[3*(v*w+u)+c]+a*rgb[3*(v*w+u1)+c])+
+                       b*((1-a)*rgb[3*(v1*w+u)+c]+a*rgb[3*(v1*w+u1)+c]);
+           }
+           if((i%24)==23)report(i+1,n);
+           continue;
+       }
        const int u=std::floor(sx),v=std::floor(sy);
        const float a=sx-u,b=sy-v,aa=1-a,bb=1-b;
        for(int y=std::max(0,-v);y<std::min(h,h-v-1);y++)for(int x=std::max(0,-u);x<std::min(w,w-u-1);x++){
@@ -162,6 +207,7 @@ Result run(Source& reader,const std::vector<quality::Frame>& rank,size_t n,const
        }
        if((i%24)==23)report(i+1,n);
     }
+    if(surface&&n>1&&out.count<2)throw std::runtime_error("No reliable surface overlap between frames.");
     if(drizzle){drizzle->finish(out);out.pixfrac=pixfrac;return out;}
     out.pixels.resize(area*3);
     for(size_t i=0;i<area;i++)if(coverage[i])for(int c=0;c<3;c++)out.pixels[3*i+c]=uint16_t(std::lround(std::clamp(sum[3*i+c]/coverage[i],0.f,1.f)*65535.f));

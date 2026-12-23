@@ -22,3 +22,28 @@ for i in range(n):
     index+=struct.pack('<4sIII',b'00db',16,4+len(movie),size)
     movie+=chunk(b'00db',data)
 Path('video.avi').write_bytes(chunk(b'RIFF',b'AVI '+hdrl+group(b'movi',movie)+chunk(b'idx1',index)))
+
+# Existing public factory thumbnails only. Never scan user image folders.
+import plistlib
+gallery=plistlib.loads(Path('release_rc_build9/Processing Presets.plist').read_bytes())
+for idx,title in [(0,'Jupiter'),(4,'Saturn')]:
+    Path(title+'.jpg').write_bytes(gallery[idx]['thumbnail'])
+
+# Full-frame texture with sub-frame translations, no disk or black margins.
+import math, random
+random.seed(47)
+w,h=256,192
+craters=[(random.uniform(0,w),random.uniform(0,h),random.uniform(3,32)) for _ in range(42)]
+def terrain(x,y):
+    level=126+13*math.cos(.084*x+.18*y)+8*math.sin(.156*x-.07*y)
+    for cx,cy,r in craters:
+        dx=(x-cx)/r;dy=(y-cy)/r;d=dx*dx+dy*dy
+        if d<2:
+            level+=68*dx*math.exp(-14*(d-.86)**2)-17*max(0,1-d)
+    return max(14,min(235,int(level+random.random()*14)))
+base=[[terrain(x,y) for x in range(w+8)] for y in range(h+8)]
+with open('Surface.ser','wb') as out:
+    out.write(b'LUCAM-RECORDER'+struct.pack('<7I',0,0,0,w,h,8,12)+bytes(136))
+    for i in range(12):
+        dx,dy=2*(i%4),2*(i//4)
+        out.write(bytes(base[y+dy][x+dx] for y in range(h) for x in range(w)))

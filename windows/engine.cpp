@@ -12,7 +12,11 @@ using namespace planetary;
 #define API extern "C"
 #endif
 struct Source:ser::Reader{
-    using Reader::Reader;
+    ser::Metadata meta;
+    Source(const std::filesystem::path& path,int bayer):Reader(path),meta(Reader::metadata()){
+        if(bayer&&meta.channels==1)meta.color=bayer==1?ser::Color::mono:ser::Color(bayer+6);
+    }
+    const ser::Metadata& metadata()const{return meta;}
     bool compressed()const{return false;}
 };
 template<class F> const char* checked(F f){
@@ -20,9 +24,10 @@ template<class F> const char* checked(F f){
     try{f();return nullptr;}
     catch(const std::exception&e){message=e.what();return message.c_str();}
 }
-API const char* analyze(const wchar_t*path,int percent,int*info,uint16_t*out,float scale,float fraction,int local,float*scores){
+#include "SelectionBridge.hpp"
+API const char* analyze(const wchar_t*path,int percent,int*info,uint16_t*out,float scale,float fraction,int local,float*scores,int surface=0,int bayer=0){
     return checked([&]{
-        Source reader{std::filesystem::path(path)};
+        Source reader{std::filesystem::path(path),bayer};
         auto&m=reader.metadata();
         if(m.width<16||m.height<16||uint64_t(m.width)*m.height>8000000)
             throw std::runtime_error("Expected 16 px minimum and 8 MP maximum.");
@@ -31,7 +36,7 @@ API const char* analyze(const wchar_t*path,int percent,int*info,uint16_t*out,flo
         int w=int(std::lround(m.width*scale)),h=int(std::lround(m.height*scale));
         if(!out){info[0]=w;info[1]=h;return;}
         if(info[0]!=w||info[1]!=h)throw std::runtime_error("Source dimensions changed.");
-        quality::Analyzer q(m);
+        quality::Analyzer q(m,surface!=0);
         std::vector<uint8_t> buf(m.frame_bytes);
         std::vector<quality::Frame> rank;
         for(unsigned i=0;i<m.frame_count;i++){
@@ -39,14 +44,15 @@ API const char* analyze(const wchar_t*path,int percent,int*info,uint16_t*out,flo
             auto f=q(i,buf);
             if(f.flag==quality::Flag::valid)rank.push_back(f);
         }
-        if(rank.empty())throw std::runtime_error("No complete planetary disk found.");
+        if(rank.empty())throw std::runtime_error(surface?"Insufficient surface detail.":"No complete disk. Try Lunar Surface for a close-up.");
         std::stable_sort(rank.begin(),rank.end(),[](auto&a,auto&b){return a.score>b.score;});
         size_t count=std::max<size_t>(1,rank.size()*percent/100);
+        if(surface&&percent==0)throw std::runtime_error("Select a lunar frame percentage.");
         if(percent==0)count=autopick::run(reader,rank,std::atomic_bool(false),[](auto,auto){}).choice.count;
-        auto r=stack::run(reader,rank,count,std::atomic_bool(false),[](auto,auto){},local!=0,scale,fraction);
+        auto r=stack::run(reader,rank,count,std::atomic_bool(false),[](auto,auto){},local!=0,scale,fraction,surface!=0);
         for(int i=0;i<256;i++)scores[i]=float(rank[i*(rank.size()-1)/255].score/std::max(1e-20,rank.front().score));
         std::copy(r.pixels.begin(),r.pixels.end(),out);
-        info[2]=count;info[3]=rank.size();info[4]=m.frame_count;
+        info[5]=int(m.channels);info[6]=int(m.color);info[2]=int(r.count);info[3]=rank.size();info[4]=m.frame_count;
     });
 }
 API const char* writeFits(const wchar_t*path,int w,int h,int count,uint16_t*data){
@@ -90,7 +96,8 @@ API const char* table(int channel,float* points,int length,float* samples){
         std::copy(values.begin(),values.end(),samples);
     });
 }
-API const char* process(int w,int h,uint16_t*in,int*v,const char*lut,uint16_t*out,const float*params=nullptr,int*dims=nullptr){
+API const char* process(int w,int h,uint16_t*in,int*v,const char*lut,uint16_t*out,const float*params=nullptr,int*dims=nullptr,
+    const float* layers=nullptr,int count=0,const uint8_t* masks=nullptr,int length=0,int active=0,int view=0){
     return checked([&]{
         stack::Result raw{w,h,1,{in,in+size_t(w)*h*3}};
         ser::Metadata m{};m.width=w;m.height=h;m.channels=3;m.bit_depth=16;
@@ -102,7 +109,8 @@ API const char* process(int w,int h,uint16_t*in,int*v,const char*lut,uint16_t*ou
         if(params){
             s.blackPoint=params[0]/100.f;
             for(int i=0;i<21;i++)s.mixer.values[i/3][i%3]=params[1+i];
-            if(params[25]){
+            if(count)selections(s,w,h,layers,count,masks,length,active);
+            else if(params[25]){
                 finish::SelectiveColor c;
                 c.byLuma=true;c.temp=params[22];c.sat=params[23];c.tint=params[24];
                 c.lo=params[26];c.hi=params[27];c.feather=params[28];c.range=params[29];
@@ -146,12 +154,20 @@ API const char* process(int w,int h,uint16_t*in,int*v,const char*lut,uint16_t*ou
             }else s.colorReference=colorref::loadCube(lut);
             s.colorReferencePercent=v[11];
         }
-        if(v[3]&&!finish::allowDeblur(raw,disk))throw std::runtime_error("AI unavailable at this size.");
-        if(s.denoiseAmount&&!finish::allowDenoise(raw))throw std::runtime_error("Denoise limited to 2.4 MP.");
-        auto r=finish::Pipeline(raw,disk).render(s);
+        stack::Crop crop{};
         if(params&&dims){
             auto a=params+243;
-            r=stack::oriented(std::move(r),{a[6],a[7],a[8],a[9],a[8]>a[6]&&a[9]>a[7]},a[10]!=0,a[11]!=0);
+            crop={a[6],a[7],a[8],a[9],a[8]>a[6]&&a[9]>a[7]};
+        }
+        auto region=stack::cropRegion(raw,crop);
+        if(crop.active)raw=stack::cropped(raw,crop);
+        auto localDisk=disk;localDisk.cx-=region.x0;localDisk.cy-=region.y0;
+        if(v[3]&&!finish::allowDeblur(raw,localDisk))throw std::runtime_error("AI unavailable at this size.");
+        if(s.denoiseAmount&&!finish::allowDenoise(raw))throw std::runtime_error("Denoise limited to 2.4 MP.");
+        auto r=finish::Pipeline(raw,disk,region.x0,region.y0,w,h).render(s,finish::ColorView(view));
+        if(params&&dims){
+            auto a=params+243;
+            r=stack::oriented(std::move(r),{},a[10]!=0,a[11]!=0);
             dims[0]=r.w;dims[1]=r.h;
         }
         std::copy(r.pixels.begin(),r.pixels.end(),out);
