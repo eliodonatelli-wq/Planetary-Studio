@@ -53,4 +53,5 @@ jobs:
             roundtrip.psproj
             embedded.psproj
             layers.psproj
+            capture.psproj
           retention-days: 7

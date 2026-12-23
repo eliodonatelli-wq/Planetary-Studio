@@ -91,6 +91,9 @@ partial class Studio {
         Assert13(seq.order[(int)frameIndex.Value-1]==1,"Sharpest frame by rank");
         await PanelShot("planet","QUALITY");await CalculateStack();
         Assert13(raw.count==6&&!frameMode,"Stack selected frame count");
+        Save("capture.psproj",true);
+        var captureDoc=new Plist().Open("capture.psproj");
+        Assert13(Items((System.Collections.Generic.Dictionary<string,object>)captureDoc["video"],"rank").Length==12,"Capture project includes complete rank");
         strength.Value=55;colorOnly.IsChecked=true;await Look(0);
         Zoom(2);Assert13(Math.Abs(viewport.RenderTransform.Value.M11*Fit()-2)<.001,"Zoom 2x from actual pixels");
         Wheel(-1,new Point());Assert13(Math.Abs(zoom-2/1.3)<.001,"Wheel zoom");Zoom(0);

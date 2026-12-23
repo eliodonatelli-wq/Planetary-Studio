@@ -13,6 +13,9 @@ partial class Studio {
     class Sequence:IDisposable {
         public string original,path;
         public int[] order;
+        public double[] cache;
+        public long stamp;
+        public void Verify(){if(File.GetLastWriteTimeUtc(path).Ticks!=stamp)throw new IOException("Capture changed. Import it again.");}
         public int pattern,surface,depth;
         public Frame first;
         public void Dispose(){if(original!=path&&path!=null)File.Delete(path);}
@@ -22,8 +25,8 @@ partial class Studio {
         }
         public int Rank(bool automatic){
             int[] m={first.w,first.h,0,0,order.Length,0,0};
-            Array.Clear(order,0,order.Length);
-            Check(analyze(path,automatic?0:50,m,first.pixels,1,.78f,0,first.scores,surface,pattern,order));
+            Verify();
+            Check(analyze(path,automatic?0:50,m,first.pixels,1,.78f,0,first.scores,surface,pattern,order,cache,first.valid,order.Length));
             first.valid=m[3];return m[2];
         }
         public static Sequence ReadFile(string file,int b,int mode){
@@ -34,7 +37,7 @@ partial class Studio {
                 }
                 int[] m=new int[7],meta=new int[2];
                 Check(analyze(seq.path,50,m,null,1,.78f,0,null,mode,seq.pattern,meta));
-                seq.depth=meta[1];seq.order=new int[meta[0]];
+                seq.depth=meta[1];seq.order=new int[meta[0]];seq.stamp=File.GetLastWriteTimeUtc(seq.path).Ticks;seq.cache=new double[checked(6*meta[0])];
                 seq.first=new Frame(m[0],m[1]){scores=new float[256],source=file};
                 seq.Rank(false);Check(previewFrame(seq.path,seq.pattern,0,m[0],m[1],seq.first.pixels));
                 return seq;
@@ -80,7 +83,7 @@ partial class Studio {
         var file=seq.path;var k=Kept();int mode=seq.surface,b=seq.pattern,local=alignment.IsChecked==true?1:0;
         float scale=1+.5f*drizzle.SelectedIndex,frac=(float)pixfrac.Value/100;
         var timer=System.Diagnostics.Stopwatch.StartNew();status.Text="Stacking…";
-        var f=await Task.Run(()=>Frame.Stack(file,-k,scale,frac,local,mode,b));
+        seq.Verify();var f=await Task.Run(()=>Frame.Stack(file,-k,scale,frac,local,mode,b,seq));
         f.source=seq.original;f.note=(local==1?"Local":"Global")+" stack · "+timer.Elapsed.TotalSeconds.ToString("0.00")+" s";
         await Render(f,new State(),false);
     }

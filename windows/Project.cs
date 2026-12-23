@@ -164,6 +164,14 @@ partial class Studio {
         if(!doc.ContainsKey("pixfrac"))doc["pixfrac"]=pixfrac.Value/100;
         if(!doc.ContainsKey("local"))doc["local"]=alignment.IsChecked==true;
         if(!doc.ContainsKey("source"))doc["source"]=seq==null?"":seq.original;
+        if(seq!=null&&frameIndex.Maximum==seq.order.Length&&raw.source==seq.original){
+            var rows=new double[seq.first.valid][];
+            for(int i=0;i<rows.Length;i++){rows[i]=new double[6];Array.Copy(seq.cache,6*i,rows[i],0,6);}
+            doc["video"]=new D{{"frameCount",seq.order.Length},{"width",seq.first.w},{"height",seq.first.h},
+                {"bayer",seq.pattern==0?-1:seq.pattern==1?0:seq.pattern+6},{"rank",rows},{"kept",Kept()},{"keepPercent",percent.Value},
+                {"exact",true},{"selectedFrame",(int)frameIndex.Value-1},{"alignment",align.SelectedIndex},{"surface",seq.surface==1},
+                {"scaleIndex",drizzle.SelectedIndex},{"pixfrac",pixfrac.Value},{"quality",rankText.Text}};
+        }
         new Plist().Write(path,doc);
     }
     async Task OpenCommon(string path){

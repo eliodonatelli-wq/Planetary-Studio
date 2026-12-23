@@ -52,7 +52,7 @@ API const char* previewFrame(const wchar_t*path,int bayer,int index,int w,int h,
         std::transform(rgb.begin(),rgb.end(),out,[](float v){return uint16_t(std::clamp(v,0.f,65535.f)+.5f);});
     });
 }
-API const char* analyze(const wchar_t*path,int percent,int*info,uint16_t*out,float scale,float fraction,int local,float*scores,int surface=0,int bayer=0,int*order=nullptr){
+API const char* analyze(const wchar_t*path,int percent,int*info,uint16_t*out,float scale,float fraction,int local,float*scores,int surface=0,int bayer=0,int*order=nullptr,double*cache=nullptr,int valid=0,int total=0){
     return checked([&]{
         Source reader{std::filesystem::path(path),bayer};
         auto&m=reader.metadata();
@@ -66,13 +66,23 @@ API const char* analyze(const wchar_t*path,int percent,int*info,uint16_t*out,flo
         quality::Analyzer q(m,surface!=0);
         std::vector<uint8_t> buf(m.frame_bytes);
         std::vector<quality::Frame> rank;
-        for(unsigned i=0;i<m.frame_count;i++){
+        if(cache&&total!=m.frame_count)throw std::runtime_error("Capture length changed");
+        if(cache&&valid>0){
+            for(int i=0;i<valid;i++){
+                auto a=cache+i*6;
+                rank.push_back({unsigned(a[0]),quality::Flag::valid,a[1],a[2],a[3],a[4],a[5]});
+            }
+        }else for(unsigned i=0;i<m.frame_count;i++){
             reader.read_frame(i,buf);
             auto f=q(i,buf);
             if(f.flag==quality::Flag::valid)rank.push_back(f);
         }
         if(rank.empty())throw std::runtime_error(surface?"Insufficient surface detail.":"No complete disk. Try Lunar Surface for a close-up.");
-        std::stable_sort(rank.begin(),rank.end(),[](auto&a,auto&b){return a.score>b.score;});
+        if(!valid)std::stable_sort(rank.begin(),rank.end(),[](auto&a,auto&b){return a.score>b.score;});
+        if(cache&&!valid)for(size_t i=0;i<rank.size();i++){
+            auto&f=rank[i];auto a=cache+6*i;
+            a[0]=f.index;a[1]=f.score;a[2]=f.cx;a[3]=f.cy;a[4]=f.rx;a[5]=f.ry;
+        }
         if(order){
             if(info[4]!=m.frame_count)throw std::runtime_error("Frame count changed.");
             for(size_t i=0;i<rank.size();i++)order[rank[i].index]=int(i+1);

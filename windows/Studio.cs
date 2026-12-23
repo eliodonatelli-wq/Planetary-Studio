@@ -12,7 +12,7 @@ using Microsoft.Win32;
 
 partial class Studio : Window {
     [DllImport("Engine.dll", ExactSpelling=true, CharSet=CharSet.Unicode)]
-    static extern IntPtr analyze(string path,int percent,[In,Out]int[] info,[Out]ushort[] pixels,float scale,float fraction,int local,[Out]float[] scores,int surface,int bayer,[Out]int[] order=null);
+    static extern IntPtr analyze(string path,int percent,[In,Out]int[] info,[Out]ushort[] pixels,float scale,float fraction,int local,[Out]float[] scores,int surface,int bayer,[Out]int[] order=null,[In,Out]double[] cache=null,int valid=0,int total=0);
     [DllImport("Engine.dll", ExactSpelling=true, CharSet=CharSet.Unicode)]
     static extern IntPtr video(string path,string temp);
     [DllImport("Engine.dll", ExactSpelling=true)]
@@ -55,12 +55,12 @@ partial class Studio : Window {
                 return frame;
             }
         }
-        public static Frame Stack(string path,int percent,float scale=1,float fraction=.78f,int local=0,int surface=0,int pattern=0){
+        public static Frame Stack(string path,int percent,float scale=1,float fraction=.78f,int local=0,int surface=0,int pattern=0,Sequence ranked=null){
             int[] info=new int[7];
             Check(analyze(path,percent,info,null,scale,fraction,local,null,surface,pattern));
             var frame=new Frame(info[0],info[1]);
             frame.scores=new float[256];frame.source=path;
-            Check(analyze(path,percent,info,frame.pixels,scale,fraction,local,frame.scores,surface,pattern));
+            Check(analyze(path,percent,info,frame.pixels,scale,fraction,local,frame.scores,surface,pattern,null,ranked==null?null:ranked.cache,ranked==null?0:ranked.first.valid,ranked==null?0:ranked.order.Length));
             frame.count=info[2];frame.valid=info[3];
             if(surface!=0)frame.note+="  Lunar Surface";
             if(info[5]==1)frame.note+="  "+(info[6]==0?"Mono":info[6]>=8&&info[6]<=11?new[]{"RGGB","GRBG","GBRG","BGGR"}[info[6]-8]:"Other");
@@ -158,7 +158,7 @@ partial class Studio : Window {
             for(int c=0;c<3;c++,t/=n)grid[3*i+c]=(ushort)((t%n)*65535/(n-1));
         }
         var v=new int[12];Array.Copy(s.values,7,v,7,4);
-        Check(process(n,n*n,grid,v,"",dst,null,null,null,0,null,0,0,0));
+        Check(process(n,n*n,grid,v,"",dst,null,null,null,0,null,0,0,0,null));
         using(var file=new StreamWriter(path)){
             file.WriteLine("LUT_3D_SIZE 17");
             for(int i=0;i<dst.Length;i+=3)
