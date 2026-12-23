@@ -47,3 +47,7 @@ with open('Surface.ser','wb') as out:
     for i in range(12):
         dx,dy=2*(i%4),2*(i//4)
         out.write(bytes(base[y+dy][x+dx] for y in range(h) for x in range(w)))
+Path('gallery').mkdir(exist_ok=True)
+for i,item in enumerate(gallery):
+    if item.get('thumbnail'):
+        Path('gallery',str(i)+'.jpg').write_bytes(item['thumbnail'])

@@ -11,7 +11,25 @@ using System.Threading.Tasks;
 
 partial class Studio {
     sealed class LayerEditor : Window {
-        readonly Frame frame;
+        Frame frame;
+        public Grid Surface{get{return stage;}}
+        public Action Notify;
+        CheckBox mask=new CheckBox{Content="Show Mask",Foreground=Brushes.White};
+        ComboBox brushes=Options("Brush Off","Subtract","Restore");
+        bool external;
+        public void Merge(State dest){
+            dest.layers=state.layers.Select(l=>l.Clone()).ToList();dest.active=state.active;
+            Array.Clear(dest.extra,22,8);
+        }
+        public void UpdateFrom(Frame f,State s){
+            if(f==null||stroke!=null)return;
+            external=true;int mode=tool.SelectedIndex,previous=view.SelectedIndex,index=brushes.SelectedIndex;
+            bool same=f==frame&&s.active==state.active&&s.layers.Count==state.layers.Count&&s.layers.Count>0&&s.layers[s.active].Manual==Current.Manual;
+            frame=f;state=s.Clone();state.Upgrade();if(state.layers.Count==0)state.layers.Add(new Layer());
+            history.Clear();Refresh();
+            if(same){loading=true;brushes.SelectedIndex=index;tool.SelectedIndex=mode;view.SelectedIndex=previous;loading=false;Schedule();}
+            external=false;
+        }
         public State state;
         Layer Current {get{return state.layers[state.active];}}
         Stack<State> history=new Stack<State>();
@@ -35,45 +53,42 @@ partial class Studio {
         public LayerEditor(Frame f,State s){
             frame=f;state=s;state.Upgrade();
             if(s.layers.Count==0)s.layers.Add(new Layer());
-            Title="Selective Color";Background=new SolidColorBrush(Color.FromRgb(24,31,43));Foreground=Brushes.White;
-            Width=Math.Min(1180,SystemParameters.WorkArea.Width);Height=Math.Min(920,SystemParameters.WorkArea.Height);
-            WindowStartupLocation=WindowStartupLocation.CenterOwner;
-            var dock=new DockPanel();Content=dock;
-            var actions=new WrapPanel{Margin=new Thickness(6)};
-            DockPanel.SetDock(actions,Dock.Top);dock.Children.Add(actions);
-            var scroller=new ScrollViewer{Content=side,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
-            DockPanel.SetDock(scroller,Dock.Right);dock.Children.Add(scroller);
-            dock.Children.Add(stage);stage.Children.Add(image);stage.Children.Add(overlay);overlay.Children.Add(cursor);
-            Btn(actions,"Add",delegate{
-                if(state.layers.Count>=32)return;
-                Remember();state.layers.Add(new Layer());state.active=state.layers.Count-1;Refresh();
-            });
-            Btn(actions,"Delete",delegate{
-                Remember();state.layers.RemoveAt(state.active);
-                if(state.layers.Count==0)state.layers.Add(new Layer());
-                state.active=Math.Min(state.active,state.layers.Count-1);Refresh();
-            });
-            Btn(actions,"Clear brush",delegate{Remember();Current.alpha=null;Refresh();});
-            Btn(actions,"Undo",delegate{if(history.Count>0){state=history.Pop();Refresh();}});
-            Btn(actions,"Apply",delegate{DialogResult=true;});Btn(actions,"Cancel",delegate{DialogResult=false;});
-            Label("SELECTION");side.Children.Add(list);side.Children.Add(kind);
-            enabled=Box("Enabled",1);invert=Box("Invert",2);luma=Box("By luminance",3);
-            Label("VIEW  /  TOOL");side.Children.Add(view);side.Children.Add(tool);
-            size=Range("Size (px)",4,180,44);soft=Range("Softness (%)",0,100,45);opacity=Range("Opacity (%)",0,100,100);
-            side.Children.Add(message);
-            Label("CORRECTION");
-            string[] titles={"Hue range","Feather","Min luminance","Max luminance","Hue shift","Saturation","Brightness","Temperature","Tint"};
-            foreach(int i in new[]{12,13,14,15,16,8,9,10,11}){
+            Title="Selective Color";Background=slate;Foreground=white;WindowStyle=WindowStyle.ToolWindow;ShowInTaskbar=false;
+            Width=370;SizeToContent=SizeToContent.Height;MaxHeight=SystemParameters.WorkArea.Height;
+            stage.Children.Add(image);stage.Children.Add(overlay);overlay.Children.Add(cursor);
+            var add=Studio.Btn("+ Add Selection",delegate{if(state.layers.Count>=32)return;Remember();state.layers.Add(new Layer());state.active=state.layers.Count-1;Refresh();});
+            var remove=Studio.Btn("Remove",delegate{Remember();state.layers.RemoveAt(state.active);if(state.layers.Count==0)state.layers.Add(new Layer());state.active=Math.Min(state.active,state.layers.Count-1);Refresh();});
+            enabled=Box("Enabled",1);invert=Box("Invert Mask",2);luma=Box("Luminance Only",3);
+            var pick=Studio.Btn("Pick Color",delegate{if(!Current.Manual){brushes.SelectedIndex=0;view.SelectedIndex=1;Schedule();}});
+            mask.Click+=delegate{view.SelectedIndex=mask.IsChecked==true?3:0;};
+            var clear=Studio.Btn("Clear Brush",delegate{Remember();Current.alpha=null;Refresh();});
+            var brushBar=Seg(brushes);
+            brushes.SelectionChanged+=delegate{if(!loading)tool.SelectedIndex=brushes.SelectedIndex-(Current.Manual?1:0);};
+            size=Knob(4,180,44);soft=Knob(0,100,45);opacity=Knob(0,100,100);
+            message.FontSize=11;
+            side=Col(Row(29,"* 132",list,add),Row(29,"* 95",enabled,remove),Row(30,"*",Seg(kind)),Row(28,"* 100 100",pick,mask,invert),
+                Row(24,"*",message),Row(26,"*",luma),Row(34,"* 94",brushBar,clear),Line("Brush Size",size,v=>v+" px"),Line("Softness",soft),Line("Opacity",opacity));
+            Content=new ScrollViewer{Content=side,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,Padding=new Thickness(11)};
+            string[] titles={"Hue Range","Feather","Min Luminance","Max Luminance","Hue Shift","Saturation","Brightness","Temperature","Tint"};
+            foreach(int i in new[]{8,9,10,11,12,13,14,15,16}){
+                if(i==8||i==12)side.Children.Add(new Border{Height=1,Margin=new Thickness(0,8,0,5),Background=Ink("#393D43")});
                 int k=i;
-                controls[i]=Range(titles[i-8],i==8?4:i==12?-60:i>12?-100:0,i==8?180:i==12?60:100,0);
+                controls[i]=Knob(i==8?4:i==12?-180:i>12?-100:0,i==8?180:i==12?180:100,0);
+                side.Children.Add(Line(titles[i-8],controls[i],v=>v+(k==8||k==12?"°":k<12?"%":""),108));
                 controls[i].ValueChanged+=delegate{if(!loading){Current.v[k]=(float)controls[k].Value/(k>=13?100:1);Schedule();}};
             }
+            side.Children.Add(Row(36,"* 128",new Border(),Studio.Btn("Reset Selection",delegate{Remember();state.layers[state.active]=new Layer();Refresh();})));
+            kind.SelectionChanged+=delegate{
+                bool manual=kind.SelectedIndex==1;pick.IsEnabled=!manual;
+                ((Button)brushBar.Children[1]).Content=manual?"Paint":"Subtract";
+                ((Button)brushBar.Children[2]).Content=manual?"Erase":"Restore";
+            };
             list.SelectionChanged+=delegate{if(!loading&&list.SelectedIndex>=0){state.active=list.SelectedIndex;Refresh();}};
             kind.SelectionChanged+=delegate{
                 if(loading)return;
                 Remember();Current.v[0]=kind.SelectedIndex;Current.v[2]=0;Current.alpha=null;Refresh();
             };
-            view.SelectionChanged+=delegate{if(!loading)Schedule();};
+            view.SelectionChanged+=delegate{mask.IsChecked=view.SelectedIndex==3;if(!loading)Schedule();};
             tool.SelectionChanged+=delegate{
                 if(!loading&&tool.SelectedIndex==0&&!Current.Manual){view.SelectedIndex=1;Schedule();}
                 CursorAt(Mouse.GetPosition(stage));
@@ -89,23 +104,10 @@ partial class Studio {
             Deactivated+=delegate{Finish();cursor.Visibility=Visibility.Hidden;};
             Closed+=delegate{closed=true;Finish();};Refresh();
         }
-        void Btn(Panel bar,string name,Action run){
-            var b=new Button{Content=name,Padding=new Thickness(12,6,12,6),Margin=new Thickness(3)};
-            b.Click+=delegate{run();};bar.Children.Add(b);
-        }
-        TextBlock Label(string text){
-            var t=new TextBlock{Text=text,Margin=new Thickness(0,6,0,3),Foreground=Brushes.LightSkyBlue};
-            side.Children.Add(t);return t;
-        }
-        Slider Range(string label,int lo,int hi,int start){
-            var t=Label(label+"   "+start);
-            var s=new Slider{Minimum=lo,Maximum=hi,Value=start,IsSnapToTickEnabled=true,TickFrequency=1};
-            s.ValueChanged+=delegate{t.Text=label+"   "+(int)s.Value;};side.Children.Add(s);return s;
-        }
         CheckBox Box(string text,int index){
             var c=new CheckBox{Content=text,Foreground=Brushes.White,Margin=new Thickness(0,4,0,0)};
             c.Click+=delegate{if(!loading){Remember();Current.v[index]=c.IsChecked==true?1:0;Schedule();}};
-            side.Children.Add(c);return c;
+            return c;
         }
         void Remember(){
             if(history.Count>=16)history=new Stack<State>(history.Take(15).Reverse());
@@ -123,13 +125,14 @@ partial class Studio {
                 controls[i].Value=l.v[i]*(i>=13?100:1);
             }
             tool.ItemsSource=l.Manual?new[]{"Paint","Erase"}:new[]{"Sample color","Subtract","Restore"};
-            tool.SelectedIndex=0;
+            brushes.SelectedIndex=0;tool.SelectedIndex=-1;
             if(!l.Manual&&!l.v[3].Equals(1f)&&l.v[4]==0)view.SelectedIndex=1;
             loading=false;Schedule();
         }
         public bool Busy {get{return working;}}
         public string Error;
         async void Schedule(){
+            if(!external&&!loading&&Notify!=null&&stroke==null)Notify();
             dirty=true;if(working||closed)return;working=true;
             try{
                 while(dirty&&!closed){
@@ -142,7 +145,7 @@ partial class Studio {
                     w=dims[0];h=dims[1];
                     sample=mode==1?pixels:null;
                     image.Source=BitmapSource.Create(w,h,96,96,PixelFormats.Rgb48,null,pixels,w*6);
-                    message.Text="Shift + wheel: opacity\nShift + right drag: size / softness";
+                    message.Text=Current.Manual?"Paint: apply corrections where you paint":Current.v[4]>0?"Color selected":"Click Pick Color, then click the image";
                 }
             }catch(Exception e){Error=message.Text=e.Message;}
             finally{working=false;}
@@ -177,7 +180,8 @@ partial class Studio {
             var p=e.GetPosition(stage);var xy=Pixel(p);
             if(e.ChangedButton==MouseButton.Right&&Shift){adjusting=true;adjust=p;stage.CaptureMouse();return;}
             if(e.ChangedButton!=MouseButton.Left||xy.X<0||xy.X>=w||xy.Y<0||xy.Y>=h)return;
-            if(!Current.Manual&&tool.SelectedIndex==0){
+            if(brushes.SelectedIndex==0&&view.SelectedIndex!=1)return;
+            if(!Current.Manual&&view.SelectedIndex==1){
                 if(sample==null){view.SelectedIndex=1;Schedule();return;}
                 Remember();int j=3*((int)xy.Y*w+(int)xy.X);
                 for(int c=0;c<3;c++)Current.v[5+c]=sample[j+c];
@@ -203,14 +207,14 @@ partial class Studio {
             AdjustOpacity(-120);adjust=new Point(0,0);Adjust(new Point(10,-5));
             Assert13(size.Value==54&&soft.Value==50&&opacity.Value==95,"Brush gestures");
             for(int i=0;i<2;i++){
-                state.active=i;Refresh();view.SelectedIndex=3;
+                state.active=i;Refresh();view.SelectedIndex=3;brushes.SelectedIndex=1;
                 for(int tries=0;working&&tries<300;tries++)await Task.Delay(50);
                 Assert13(!working&&Error==null&&image.Source!=null,"Live mask preview "+i);
                 await Capture(this,i==0?"automatic":"manual");
             }
         }
         void Finish(){
-            if(stroke!=null){stroke.Dispose();stroke=null;}
+            if(stroke!=null){stroke.Dispose();stroke=null;if(Notify!=null)Notify();}
             adjusting=false;if(stage.IsMouseCaptured)stage.ReleaseMouseCapture();
         }
     }

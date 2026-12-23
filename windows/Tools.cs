@@ -14,64 +14,35 @@ partial class Studio {
     void Plot(){
         quality.Children.Clear();
         if(raw==null||raw.scores==null)return;
-        var path=new Polyline{Stroke=Brushes.LightSkyBlue,StrokeThickness=1.6};
-        for(int i=0;i<256;i++)path.Points.Add(new Point(i,84-82*raw.scores[i]));
+        var path=new Polyline{Stroke=Ink("#03D4DF"),StrokeThickness=1.6};
+        for(int i=0;i<256;i++)path.Points.Add(new Point(i,45-34*raw.scores[i]));
         double cut=255*percent.Value/100;
-        quality.Children.Add(path);
-        quality.Children.Add(new Line{Stroke=Brushes.Gold,X1=cut,X2=cut,Y1=0,Y2=86});
+        var fill=new Polygon{Fill=Ink("#03D4DF")};fill.Points.Add(new Point(0,46));
+        foreach(var pt in path.Points)if(pt.X<=cut)fill.Points.Add(pt);
+        fill.Points.Add(new Point(cut,46));quality.Children.Add(fill);quality.Children.Add(path);
+        if(seq!=null){
+            int rank=seq.order[(int)frameIndex.Value-1];
+            if(rank>0){double x=255.0*(rank-1)/Math.Max(1,seq.first.valid-1);
+                quality.Children.Add(new Line{X1=x,X2=x,Y1=path.Points[(int)x].Y,Y2=46,Stroke=Brushes.White});}
+        }
+        quality.Children.Add(new Line{Stroke=Brushes.Gold,X1=cut,X2=cut,Y1=0,Y2=46});
     }
     ComboBox target=new ComboBox{ItemsSource=new[]{"Planet / Disk","Lunar Surface"},SelectedIndex=0};
     ComboBox bayer=new ComboBox{ItemsSource=new[]{"Bayer: Auto","Bayer: Mono","Bayer: RGGB","Bayer: GRBG","Bayer: GBRG","Bayer: BGGR"},SelectedIndex=0};
     void QualityPanel(){
-        Label("QUALITY  /  ranked best to worst");
-        panel.Children.Add(target);panel.Children.Add(bayer);
-        panel.Children.Add(quality);
         target.SelectionChanged+=delegate{
             bool planet=target.SelectedIndex==0;
             if(!planet){autoPick.IsChecked=false;alignment.IsChecked=false;drizzle.SelectedIndex=0;}
             autoPick.IsEnabled=alignment.IsEnabled=drizzle.IsEnabled=pixfrac.IsEnabled=planet;
         };
-        panel.Children.Add(new TextBlock{Text="Set before Open or Restack",Foreground=Brushes.LightSkyBlue});
-        autoPick=Toggle("Auto frame count (32+ valid)");
-        percent=ControlFor("Best valid frames (%)",1,100,50);
         percent.ValueChanged+=delegate{Plot();};
-        quality.MouseLeftButtonDown+=delegate(object o,System.Windows.Input.MouseButtonEventArgs e){
-            percent.Value=Math.Round(e.GetPosition(quality).X*100/255);
-        };
-        panel.Children.Add(drizzle);
-        panel.Children.Add(alignment);
-        pixfrac=ControlFor("Pixfrac (%)",25,100,78);
-        ButtonFor(panel,"Restack from source",async delegate{
-            if(raw==null||raw.source==null)throw new Exception("Open the original capture first.");
-            if(MessageBox.Show(this,"Restack replaces the current edits. Continue?","Planetary Studio",MessageBoxButton.YesNo)==MessageBoxResult.Yes)
-                await Open(raw.source,(int)percent.Value);
-        });
+        quality.MouseLeftButtonDown+=delegate(object o,System.Windows.Input.MouseButtonEventArgs e){percent.Value=e.GetPosition(quality).X*100/255;};
     }
     static int[] lower={0,0,0,0,-180,0,0,0,0,0,0,0,50,50,50,-75,-75,-75,1,1,1,0,0,0,0,0,0,0,0};
     static int[] upper={1,1,1,1,180,65,1,1,1,1,1,1,175,175,175,75,75,75,100,100,100,100,100,100,100,100,100,100,1};
     Slider[] control=new Slider[29];
     CheckBox flipX,flipY,classic;
     Slider black;
-    CheckBox Toggle(string text){
-        var box=new CheckBox{Content=text,Foreground=Brushes.White,Margin=new Thickness(0,4,0,4)};
-        panel.Children.Add(box);return box;
-    }
-    void AdvancedPanel(){
-        Label("MASK AND CROP");
-        var row=new WrapPanel();panel.Children.Add(row);
-        ButtonFor(row,"Draw detail mask",async delegate{await Region(true);});
-        ButtonFor(row,"Draw crop",async delegate{await Region(false);});
-        ButtonFor(row,"Clear mask",async delegate{var s=Read();Array.Clear(s.tools,0,4);await Render(raw,s,true);});
-        ButtonFor(row,"Clear crop",async delegate{var s=Read();Array.Clear(s.tools,6,4);await Render(raw,s,true);});
-        control[4]=ControlFor("Mask angle",-180,180,0);
-        control[5]=ControlFor("Feather (%)",0,65,16);
-        flipX=Toggle("Flip horizontal");flipY=Toggle("Flip vertical");
-        Label("DETAIL AND FINISH");
-        black=ControlFor("Black point (0.1%)",0,120,0);
-        classic=Toggle("Classic wavelets");
-        string[] options={"Fine radius","Medium radius","Coarse radius","Fine center","Medium center","Coarse center","Fine sharp (0.01)","Medium sharp (0.01)","Coarse sharp (0.01)","Fine noise","Medium noise","Coarse noise","Final sharpening","Final masking","Limb protection","Wiener mix"};
-        for(int i=12;i<=27;i++)control[i]=ControlFor(options[i-12],lower[i],upper[i],(int)current.tools[i]);
-    }
     void SyncTools(){
         for(int i=0;i<29;i++)if(control[i]!=null)control[i].Value=current.tools[i];
         flipX.IsChecked=current.tools[10]!=0;flipY.IsChecked=current.tools[11]!=0;
@@ -86,13 +57,30 @@ partial class Studio {
         for(int i=1;i<22;i++)s.extra[i]=(float)mixer[i].Value/100;
         s.extra[0]=(float)black.Value/10;
     }
-    async Task Region(bool mask){
-        if(raw==null)throw new Exception("Open an image first.");
-        double scale=Math.Min((SystemParameters.WorkArea.Width*.75)/raw.w,(SystemParameters.WorkArea.Height*.7)/raw.h);
-        double w=raw.w*scale,h=raw.h*scale;
-        var canvas=new Canvas{Width=w,Height=h,ClipToBounds=true,Background=new ImageBrush(raw.Bitmap(raw.pixels))};
-        var dialog=new Window{Title=mask?"Drag ellipse on original stack":"Drag crop on original stack",SizeToContent=SizeToContent.WidthAndHeight,
-            ResizeMode=ResizeMode.NoResize,WindowStartupLocation=WindowStartupLocation.CenterOwner,Owner=this,Content=canvas};
+    Grid region;
+    float[] rect;
+    bool ellipse;
+    Button applyCrop;
+    void CancelRegion(){
+        if(region!=null)viewport.Children.Remove(region);
+        region=null;rect=null;applyCrop.Visibility=Visibility.Collapsed;
+    }
+    Task ClearRegion(bool mask){
+        CancelRegion();var s=Read();Array.Clear(s.tools,mask?0:6,4);return Render(raw,s,true);
+    }
+    Task FinishRegion(){
+        if(rect==null)return Task.FromResult(0);
+        var s=Read();Array.Copy(rect,0,s.tools,ellipse?0:6,4);CancelRegion();return Render(raw,s,true);
+    }
+    void BeginRegion(bool mask){
+        if(raw==null)return;
+        if(region!=null){CancelRegion();return;}
+        ellipse=mask;
+        applyCrop.Visibility=mask?Visibility.Collapsed:Visibility.Visible;
+        region=new Grid{Background=Brushes.Black};viewport.Children.Add(region);
+        var canvas=new Canvas{Width=raw.w,Height=raw.h,ClipToBounds=true,Background=new ImageBrush(raw.Bitmap(raw.pixels))};
+        region.Children.Add(new Viewbox{Child=canvas});
+        double w=raw.w,h=raw.h;
         Shape border=mask?(Shape)new Ellipse():new Rectangle();
         border.Stroke=Brushes.Gold;border.StrokeThickness=2;
         canvas.Children.Add(border);
@@ -116,9 +104,9 @@ partial class Studio {
             float dx=(float)(border.Width/w),dy=(float)(border.Height/h);
             if(mask)Array.Copy(new[]{x+dx/2,y+dy/2,dx/2,dy/2},s.tools,4);
             else Array.Copy(new[]{x,y,Math.Min(1,x+dx),Math.Min(1,y+dy)},0,s.tools,6,4);
-            dialog.DialogResult=true;
+            rect=s.tools.Skip(mask?0:6).Take(4).ToArray();
         };
-        if(dialog.ShowDialog()==true)await Render(raw,s,true);
+
     }
     CheckBox autoPick;
     Slider[] mixer=new Slider[29];
@@ -138,24 +126,5 @@ partial class Studio {
             float[] colors=new float[15];Check(referencePhoto(data,data.Length/4,colors));
             return colors;
         }
-    }
-    void MoreColor(){
-        var row=new WrapPanel();panel.Children.Add(row);
-        foreach(string name in new[]{"Jupiter.cube","Saturn.txt","Mars.txt"}){
-            string file=name;
-            ButtonFor(row,System.IO.Path.GetFileNameWithoutExtension(file),async delegate{
-                var s=Read();s.lut=file;s.values[11]=100;await Render(raw,s,true);
-            });
-        }
-        ButtonFor(panel,"Reference from planet photo",async delegate{
-            string file=Pick("Planet on dark sky|*.png;*.tif;*.tiff;*.jpg;*.jpeg;*.bmp",false);
-            if(file==null)return;
-            var s=Read();Array.Copy(Photo(file),0,s.extra,30,15);
-            s.lut="Embedded";s.values[11]=100;await Render(raw,s,true);
-        });
-        Label("COLOR MIXER");
-        int i=1;
-        foreach(string band in new[]{"Red","Orange","Yellow","Green","Cyan","Blue","Magenta"})
-            foreach(string axis in new[]{"hue","saturation","brightness"})mixer[i++]=ControlFor(band+" "+axis,-100,100,0);
     }
 }

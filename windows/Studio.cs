@@ -12,7 +12,7 @@ using Microsoft.Win32;
 
 partial class Studio : Window {
     [DllImport("Engine.dll", ExactSpelling=true, CharSet=CharSet.Unicode)]
-    static extern IntPtr analyze(string path,int percent,[In,Out]int[] info,[Out]ushort[] pixels,float scale,float fraction,int local,[Out]float[] scores,int surface,int bayer);
+    static extern IntPtr analyze(string path,int percent,[In,Out]int[] info,[Out]ushort[] pixels,float scale,float fraction,int local,[Out]float[] scores,int surface,int bayer,[Out]int[] order=null);
     [DllImport("Engine.dll", ExactSpelling=true, CharSet=CharSet.Unicode)]
     static extern IntPtr video(string path,string temp);
     [DllImport("Engine.dll", ExactSpelling=true)]
@@ -47,7 +47,7 @@ partial class Studio : Window {
                 return frame;
             }
         }
-        static Frame Stack(string path,int percent,float scale=1,float fraction=.78f,int local=0,int surface=0,int pattern=0){
+        public static Frame Stack(string path,int percent,float scale=1,float fraction=.78f,int local=0,int surface=0,int pattern=0){
             int[] info=new int[7];
             Check(analyze(path,percent,info,null,scale,fraction,local,null,surface,pattern));
             var frame=new Frame(info[0],info[1]);
@@ -85,37 +85,15 @@ partial class Studio : Window {
     BitmapSource rendered;
     Image preview=new Image{Stretch=Stretch.Uniform,Margin=new Thickness(16)};
     TextBlock status=new TextBlock{Margin=new Thickness(14),Text="Open a capture or image to begin"};
-    StackPanel groups;
-    StackPanel panel=new StackPanel{Width=280,Margin=new Thickness(12)};
     Slider[] sliders=new Slider[12];
     CheckBox colorOnly=new CheckBox{Content="Color Only (off = All Processing)",Foreground=Brushes.White};
     Slider strength,percent;
     TextBlock lutName=new TextBlock();
     string[] names={"Fine","Medium","Coarse","AI deconvolution","Wiener (0.1 px)","Neural denoise","Classic denoise","Temperature","Tint","Saturation","Vibrance","LUT amount"};
-    int[] max={200,200,200,3200,40,100,100,100,100,100,100,200};
+    int[] max={200,200,200,3200,140,100,100,100,100,100,100,200};
     int Min(int i){return i>=7 && i<=9?-100:0;}
-    void Label(string text){
-        panel=new StackPanel{Margin=new Thickness(4,8,4,8)};
-        var section=new Expander{Header=new TextBlock{Text=text,FontWeight=FontWeights.Bold,Foreground=Brushes.LightSkyBlue},
-            Foreground=Brushes.White,Margin=new Thickness(0,5,0,5),Content=panel,IsExpanded=text.StartsWith("QUALITY")||text.StartsWith("PRESET")};
-        groups.Children.Add(section);
-    }
-    Slider ControlFor(string name,int lo,int hi,int value){
-        var label=new TextBlock();
-        var s=new Slider{Minimum=lo,Maximum=hi,IsSnapToTickEnabled=true,TickFrequency=1,Margin=new Thickness(0,2,0,6)};
-        Action show=delegate{label.Text=name+"    "+(int)s.Value;};
-        s.ValueChanged+=delegate{show();};
-        s.Value=value;show();panel.Children.Add(label);panel.Children.Add(s);return s;
-    }
-    void ButtonFor(Panel parent,string title,Func<Task> action){
-        var b=new Button{Content=title,Padding=new Thickness(10,6,10,6),Margin=new Thickness(3)};
-        b.Click+=async delegate{
-            IsEnabled=false;
-            try{await action();}
-            catch(Exception e){MessageBox.Show(this,e.Message,"Planetary Studio");Sync();}
-            finally{IsEnabled=true;}
-        };
-        parent.Children.Add(b);
+    static Slider Knob(double lo,double hi,double value){
+        return new Slider{Minimum=lo,Maximum=hi,Value=value,IsSnapToTickEnabled=true,TickFrequency=1};
     }
     string Pick(string filter,bool save){
         FileDialog d=save?(FileDialog)new SaveFileDialog():new OpenFileDialog();
@@ -126,67 +104,19 @@ partial class Studio : Window {
         Title="Planetary Studio   /   Windows x64 RC13";
         Width=Math.Min(1280,SystemParameters.WorkArea.Width);Height=Math.Min(900,SystemParameters.WorkArea.Height);
         Background=new SolidColorBrush(Color.FromRgb(14,18,26));Foreground=Brushes.White;
-        var dock=new DockPanel();Content=dock;
-        var bar=new WrapPanel{Margin=new Thickness(8)};
-        DockPanel.SetDock(bar,Dock.Top);dock.Children.Add(bar);
-        DockPanel.SetDock(status,Dock.Bottom);dock.Children.Add(status);
-        groups=panel;
-        scroll=new ScrollViewer{Content=panel,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,Background=new SolidColorBrush(Color.FromRgb(29,36,49))};
-        DockPanel.SetDock(scroll,Dock.Right);dock.Children.Add(scroll);dock.Children.Add(preview);
-        ButtonFor(bar,"Open + stack",async delegate{
-            var p=Pick("SER, video or image|*.ser;*.avi;*.mp4;*.mov;*.wmv;*.m4v;*.tif;*.tiff;*.png;*.jpg;*.jpeg;*.bmp",false);
-            if(p!=null)await Open(p,(int)percent.Value);
-        });
-        ButtonFor(bar,"Open project",async delegate{var p=Pick("Windows project|*.pswin",false);if(p!=null)await Load(p,true);});
-        ButtonFor(bar,"Save project",async delegate{var p=Pick("Windows project|*.pswin",true);if(p!=null)Save(p,true);await Task.Yield();});
-        ButtonFor(bar,"Apply",async delegate{await Apply();});
-        ButtonFor(bar,"Undo",async delegate{if(undo.Count>0){await Render(raw,undo.Peek(),false);undo.Pop();}});
-        ButtonFor(bar,"Reset",async delegate{await Render(raw,new State(),true);});
-        var format=new ComboBox{ItemsSource=new[]{"TIFF 16-bit","PNG 16-bit","FITS 16-bit","JPEG 8-bit"},SelectedIndex=0,Margin=new Thickness(3),VerticalContentAlignment=VerticalAlignment.Center};
-        bar.Children.Add(format);
-        ButtonFor(bar,"Export",async delegate{
-            var filter=new[]{"RGB 16-bit TIFF|*.tif","RGB 16-bit PNG|*.png","FITS|*.fits","JPEG|*.jpg"};
-            var p=Pick(filter[format.SelectedIndex],true);if(p!=null)Export(p);await Task.Yield();
-        });
-        ButtonFor(bar,"Before / After",delegate{
-            if(raw!=null)preview.Source=preview.Source==rendered?raw.Bitmap(raw.pixels):rendered;
-            return Task.FromResult(0);
-        });
-        Jump(bar,"Mixer","COLOR MIXER",scroll);
-        ButtonFor(bar,"Selective Color",EditLayers);
-        Jump(bar,"Curves","CURVES",scroll);
-        QualityPanel();
+        percent=Knob(1,100,50);pixfrac=Knob(25,100,78);strength=Knob(0,200,100);black=Knob(0,120,0);
+        autoPick=new CheckBox();flipX=new CheckBox{Foreground=Brushes.White};flipY=new CheckBox{Foreground=Brushes.White};classic=new CheckBox();
+        for(int i=1;i<=21;i++)mixer[i]=Knob(-100,100,0);
+        for(int i=4;i<=27;i++)if(i<=5||i>=12)control[i]=Knob(lower[i],upper[i],current.tools[i]);
         for(int i=0;i<12;i++){
-            if(i==0)Label("GAUSSIAN WAVELETS");
-            if(i==3)Label("DECONVOLUTION");
-            if(i==5)Label("DENOISE");
-            if(i==7)Label("COLOR");
-            sliders[i]=ControlFor(names[i],Min(i),max[i],0);
+            sliders[i]=Knob(Min(i),max[i],0);
             int k=i;
             sliders[i].ValueChanged+=delegate{
                 if(sliders[k].Value>0 && k>=3 && k<=6)sliders[k<=4?7-k:11-k].Value=0;
             };
         }
-        panel.Children.Add(lutName);
-        ButtonFor(panel,"Select .cube",async delegate{
-            var p=Pick("3D LUT|*.cube",false);
-            if(p!=null){var s=Read();s.lut=p;s.values[11]=100;await Render(raw,s,true);}
-        });
-        ButtonFor(panel,"Create .cube from color sliders",async delegate{
-            var p=Pick("3D LUT|*.cube",true);if(p!=null){var s=Read();await Task.Run(()=>Cube(p,s));}
-        });
-        MoreColor();
-        CurvePanel();
-        AdvancedPanel();
-        Label("PRESET GALLERY");
-        looks=new ComboBox{ItemsSource=titles,SelectedIndex=0,Margin=new Thickness(3)};
-        panel.Children.Add(looks);
-        ButtonFor(panel,"Apply selected look",async delegate{await Look(looks.SelectedIndex);});
-        strength=ControlFor("Strength (%)",0,200,100);panel.Children.Add(colorOnly);
-        ButtonFor(panel,"Load preset",async delegate{var p=Pick("Windows preset|*.ppwin",false);if(p!=null)await Load(p,false);});
-        ButtonFor(panel,"Save preset",async delegate{var p=Pick("Windows preset|*.ppwin",true);if(p!=null)Save(p,false);await Task.Yield();});
-        var gallery=groups.Children[groups.Children.Count-1];
-        groups.Children.Remove(gallery);groups.Children.Insert(1,gallery);
+        looks=Options(titles);
+        BuildWorkbench();
         Sync();
     }
     State Recipe(State source){
@@ -230,17 +160,18 @@ partial class Studio : Window {
         }
     }
     State Read(){
-        var s=current.Clone();s.curves=Copy(graph.curves);ReadTools(s);
+        var s=current.Clone();if(editor!=null)editor.Merge(s);s.curves=Copy(graph.curves);ReadTools(s);
         for(int i=0;i<12;i++)s.values[i]=(int)sliders[i].Value;
         return s;
     }
     void Sync(){
+        syncing=true;
         for(int i=0;i<12;i++)sliders[i].Value=current.values[i];
         graph.curves=Copy(current.curves);graph.InvalidateVisual();
         SyncTools();
         lutName.Text=Path.GetFileName(current.lut);
         Plot();
-        if(raw!=null)status.Text=raw.note+"    •    Apply changes before saving or exporting";
+        Reflect();syncing=false;
     }
     async Task Apply(){await Render(raw,Read(),true);}
     async Task Open(string path,int best){
@@ -256,14 +187,16 @@ partial class Studio : Window {
     }
     async Task Render(Frame f,State s,bool remember){
         if(f==null)throw new Exception("Open an image first.");
-        status.Text="Processing...";
+        int stamp=++generation;live.Stop();status.Text="Processing...";
         int[] dims=new int[2];
         var output=await Task.Run(()=>Calculate(f,s,dims,0));
+        if(stamp!=generation)return;
         Array.Resize(ref output,dims[0]*dims[1]*3);
         rendered=BitmapSource.Create(dims[0],dims[1],96,96,PixelFormats.Rgb48,null,output,dims[0]*6);
         preview.Source=rendered;
-        if(f!=raw)undo.Clear();
-        else if(remember)undo.Push(current);
+        if(f!=raw){undo.Clear();projectPath=null;CancelRegion();}
+        if(f!=raw||remember)redo.Clear();
+        if(f==raw&&remember)undo.Push(current);
         raw=f;current=s;result=output;Sync();
     }
     void Export(string path){
@@ -385,7 +318,6 @@ partial class Studio : Window {
         }
         await Apply();
         var expected=result;
-        foreach(Expander e in groups.Children)e.IsExpanded=((TextBlock)e.Header).Text=="CURVES"||((TextBlock)e.Header).Text=="PRESET GALLERY";
         graph.Channel=0;
         UpdateLayout();
         var capture=new RenderTargetBitmap((int)ActualWidth,(int)ActualHeight,96,96,PixelFormats.Pbgra32);
@@ -451,7 +383,7 @@ partial class Studio : Window {
         try{
             System.Windows.Media.RenderOptions.ProcessRenderMode=System.Windows.Interop.RenderMode.SoftwareOnly;
             var app=new Application();
-            var win=new Studio();
+            var win=new Studio();win.testing=test;
             if(test)win.ContentRendered+=async delegate{
                 try{await win.Smoke();app.Shutdown(0);}
                 catch(Exception e){File.AppendAllText("smoke.log",e.ToString());app.Shutdown(1);}

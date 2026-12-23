@@ -82,15 +82,6 @@ partial class Studio {
         Check(process(f.w,f.h,f.pixels,s.values,lut,output,s.Pack(),dims,layers,s.layers.Count,masks,pos,s.active,view));
         return output;
     }
-    void Jump(Panel bar,string caption,string name,ScrollViewer scroll){
-        var button=new Button{Content=caption,Margin=new Thickness(3),Padding=new Thickness(10,6,10,6)};
-        button.Click+=delegate{
-            var e=groups.Children.OfType<Expander>().First(q=>((TextBlock)q.Header).Text==name);
-            e.IsExpanded=true;scroll.UpdateLayout();
-            scroll.ScrollToVerticalOffset(e.TranslatePoint(new Point(),groups).Y);
-        };
-        bar.Children.Add(button);
-    }
     [DllImport("Engine.dll")]static extern IntPtr beginStroke(int w,int h,byte[] alpha,out IntPtr handle);
     [DllImport("Engine.dll")]static extern void endStroke(IntPtr handle);
     [DllImport("Engine.dll")]static extern IntPtr dab(IntPtr handle,double ax,double ay,double bx,double by,
@@ -107,10 +98,5 @@ partial class Studio {
             Check(dab(handle,a.X,a.Y,b.X,b.Y,size,softness/100,opacity/100,add?1:0,layer.alpha));
         }
         public void Dispose(){if(handle!=IntPtr.Zero){endStroke(handle);handle=IntPtr.Zero;}}
-    }
-    async Task EditLayers(){
-        if(raw==null)throw new Exception("Open an image first.");
-        var editor=new LayerEditor(raw,Read()){Owner=this};
-        if(editor.ShowDialog()==true)await Render(raw,editor.state,true);
     }
 }

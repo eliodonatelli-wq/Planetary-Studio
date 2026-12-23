@@ -8,7 +8,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 
 partial class Studio {
-    ScrollViewer scroll;
+
     ComboBox looks;
     static void Assert13(bool ok,string what){
         if(!ok)throw new Exception(what);
@@ -22,17 +22,24 @@ partial class Studio {
         var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(canvas));
         using(var file=File.Create("figures/"+name+".png"))png.Save(file);
     }
-    async Task PanelShot(string name,params string[] open){
-        Expander first=null;
-        foreach(Expander e in groups.Children){
-            string title=((TextBlock)e.Header).Text;
-            e.IsExpanded=open.Any(t=>title==t||title.StartsWith(t+" ")&&t!="COLOR");
-            if(e.IsExpanded&&title.StartsWith(open[0]))first=e;
+    async Task PanelShot(string name,params string[] open){await Capture(this,name);}
+    async Task Simultaneous(){
+        Float("Color Mixer");OpenSelective();Float("Curves");
+        Assert13(editor.IsVisible&&tools["Color Mixer"].IsVisible&&tools["Curves"].IsVisible&&IsEnabled,"Nonmodal simultaneous Mixer + Selective Color + Curves");
+        testing=false;
+        mixer[1].Value=15;graph.Channel=1;graph.Reset(false);graph.Insert(.48f,.6f);Changed();
+        for(int i=0;i<300&&pending;i++)await Task.Delay(40);
+        Assert13(!pending&&Math.Abs(current.extra[1]-.15)<.001&&current.curves[1].Length==6&&editor.state.extra[1]==current.extra[1]&&editor.state.curves[1].Length==6,"Live mixer and curve propagated to selective editor");
+        testing=true;
+        await Capture(tools["Color Mixer"],"mixer");await Capture(tools["Curves"],"curves");await Capture(editor,"selective");
+        foreach(string label in new[]{"Processing Presets","Denoise Lab","Final Sharpen","Detail Bands"}){
+            Float(label);await Capture(tools[label],label.Replace(" ","_"));
         }
-        scroll.UpdateLayout();scroll.ScrollToVerticalOffset(Math.Max(0,first.TranslatePoint(new Point(),groups).Y-5));
-        await Capture(this,name);
+        Assert13(OwnedWindows.Cast<Window>().Count(w=>w.IsVisible)==7,"Seven independent visible palette windows");
+        foreach(var w in tools.Values)w.Hide();editor.Close();
     }
     async Task Smoke13(){
+        Width=1216;Height=1054;
         bayer.SelectedIndex=2;await Open("test.ser",50);
         Assert13(raw.note.Contains("RGGB")&&raw.valid==6,"SER Bayer RGGB override");
         bayer.SelectedIndex=0;await Open("test.ser",50);
@@ -60,13 +67,18 @@ partial class Studio {
                 file.Write(rgb);
             }
         }
-        await Open("Jupiter.ser",50);await PanelShot("planet","QUALITY");
+        await Import("Jupiter.ser");frameIndex.Value=3;percent.Value=50;
+        Assert13(seq.order.Length==12&&frameBox.Text=="3"&&frameMode,"Import, rank and browse before stack");
+        await PanelShot("planet","QUALITY");await CalculateStack();
+        Assert13(raw.count==6&&!frameMode,"Stack selected frame count");
+        strength.Value=55;colorOnly.IsChecked=true;await Look(0);
+        await Capture(this,"overview");await Simultaneous();Forget();
         await Open("Jupiter.jpg",50);strength.Value=55;looks.SelectedIndex=0; colorOnly.IsChecked=true;
         sliders[0].Value=2;sliders[1].Value=2;await Apply();
-        await Look(0);await PanelShot("overview","PRESET","GAUSSIAN");
+        await Look(0);
         await PanelShot("color","COLOR");
-        graph.Channel=0;await PanelShot("curves","CURVES");
-        await PanelShot("mixer","COLOR MIXER");
+        graph.Channel=0;
+
         var clean=new State();clean.values[0]=4;clean.values[1]=3;
         await Render(raw,clean,true);
         var full=result;
@@ -109,9 +121,9 @@ partial class Studio {
         using(var stroke=new Stroke(raw,auto))stroke.Line(a,b,16,25,100,false);
         Assert13(auto.alpha[center]==0&&auto.alpha[0]==255,"Automatic subtraction");
         var editor=new LayerEditor(raw,state.Clone()){Owner=this};
-        editor.Show();
+        viewport.Children.Add(editor.Surface);editor.Show();
         await editor.Screens();
-        editor.Close();
+        editor.Close();viewport.Children.Remove(editor.Surface);
         await Render(raw,state,true);var layered=result;
         var shifted=state.Clone();Array.Copy(new float[]{.3f,.2f,.7f,.8f,1,1},0,shifted.tools,6,6);
         await Render(raw,shifted,true);

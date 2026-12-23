@@ -82,13 +82,4 @@ partial class Studio {
         protected override void OnMouseUp(MouseButtonEventArgs e){drag=-1;ReleaseMouseCapture();}
     }
     Graph graph=new Graph();
-    void CurvePanel(){
-        Label("CURVES");
-        var channels=new ComboBox{ItemsSource=new[]{"Luminance","Red","Green","Blue","Chroma","Saturation"},SelectedIndex=0};
-        channels.SelectionChanged+=delegate{graph.Channel=channels.SelectedIndex;};
-        panel.Children.Add(channels);panel.Children.Add(graph);
-        var reset=new WrapPanel();panel.Children.Add(reset);
-        ButtonFor(reset,"Reset channel",delegate{graph.Reset(false);return System.Threading.Tasks.Task.FromResult(0);});
-        ButtonFor(reset,"Reset curves",delegate{graph.Reset(true);return System.Threading.Tasks.Task.FromResult(0);});
-    }
 }

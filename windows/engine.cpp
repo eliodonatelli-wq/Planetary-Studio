@@ -25,7 +25,34 @@ template<class F> const char* checked(F f){
     catch(const std::exception&e){message=e.what();return message.c_str();}
 }
 #include "SelectionBridge.hpp"
-API const char* analyze(const wchar_t*path,int percent,int*info,uint16_t*out,float scale,float fraction,int local,float*scores,int surface=0,int bayer=0){
+// Decode the selected capture frame with the same sample and mosaic rules as Stack.hpp.
+API const char* previewFrame(const wchar_t*path,int bayer,int index,int w,int h,uint16_t*out){
+    return checked([&]{
+        Source reader{std::filesystem::path(path),bayer};
+        auto&m=reader.metadata();
+        if(m.width!=w||m.height!=h||index<0||index>=m.frame_count)throw std::runtime_error("Capture changed");
+        unsigned depth=m.bit_depth,bytes=depth>8?2:1,channels=m.channels,kind=unsigned(m.color);
+        if(!(kind==0||(kind>=8&&kind<=11)||kind==100||kind==101))throw std::runtime_error("Unsupported mosaic format.");
+        std::vector<uint8_t> raw(m.frame_bytes);reader.read_frame(index,raw);
+        std::vector<float> rgb(size_t(w)*h*3);float norm=65535.f/((1u<<depth)-1);
+    constexpr int pattern[4][4]={{0,1,1,2},{1,0,2,1},{1,2,0,1},{2,1,1,0}};
+    auto val=[&](size_t k){const size_t j=k*bytes;return unsigned(raw[j])+(bytes==2?(unsigned(raw[j+1])<<8):0);};
+       for(int y=0;y<h;y++)for(int x=0;x<w;x++){
+          int i=y*w+x;auto *p=&rgb[3*i];
+          if(kind==0){p[0]=p[1]=p[2]=val(i)*norm;}
+          else if(kind==100||kind==101){for(unsigned c=0;c<3;c++)p[c]=val(3*i+(kind==100?c:2-c))*norm;}
+          else{
+             auto pat=pattern[kind-8];unsigned v[3]={},k[3]={};
+             for(int yy=std::max(0,y-1);yy<=std::min(h-1,y+1);yy++)
+                 for(int xx=std::max(0,x-1);xx<=std::min(w-1,x+1);xx++){int c=pat[(yy&1)*2+(xx&1)];v[c]+=val(yy*w+xx);k[c]++;}
+             int own=pat[(y&1)*2+(x&1)];
+             for(int c=0;c<3;c++)p[c]=(c==own||!k[c]?val(i):float(v[c])/k[c])*norm;
+          }
+       }
+        std::transform(rgb.begin(),rgb.end(),out,[](float v){return uint16_t(std::clamp(v,0.f,65535.f)+.5f);});
+    });
+}
+API const char* analyze(const wchar_t*path,int percent,int*info,uint16_t*out,float scale,float fraction,int local,float*scores,int surface=0,int bayer=0,int*order=nullptr){
     return checked([&]{
         Source reader{std::filesystem::path(path),bayer};
         auto&m=reader.metadata();
@@ -34,7 +61,7 @@ API const char* analyze(const wchar_t*path,int percent,int*info,uint16_t*out,flo
         if(scale!=1.f&&(uint64_t(m.width)*m.height>2500000||local))
             throw std::runtime_error("Drizzle requires global alignment and at most 2.5 MP.");
         int w=int(std::lround(m.width*scale)),h=int(std::lround(m.height*scale));
-        if(!out){info[0]=w;info[1]=h;return;}
+        if(!out){info[0]=w;info[1]=h;if(order){order[0]=m.frame_count;order[1]=m.bit_depth;}return;}
         if(info[0]!=w||info[1]!=h)throw std::runtime_error("Source dimensions changed.");
         quality::Analyzer q(m,surface!=0);
         std::vector<uint8_t> buf(m.frame_bytes);
@@ -46,11 +73,16 @@ API const char* analyze(const wchar_t*path,int percent,int*info,uint16_t*out,flo
         }
         if(rank.empty())throw std::runtime_error(surface?"Insufficient surface detail.":"No complete disk. Try Lunar Surface for a close-up.");
         std::stable_sort(rank.begin(),rank.end(),[](auto&a,auto&b){return a.score>b.score;});
-        size_t count=std::max<size_t>(1,rank.size()*percent/100);
+        if(order){
+            if(info[4]!=m.frame_count)throw std::runtime_error("Frame count changed.");
+            for(size_t i=0;i<rank.size();i++)order[rank[i].index]=int(i+1);
+        }
+        size_t count=percent<0?size_t(-int64_t(percent)):std::max<size_t>(1,rank.size()*percent/100);
         if(surface&&percent==0)throw std::runtime_error("Select a lunar frame percentage.");
         if(percent==0)count=autopick::run(reader,rank,std::atomic_bool(false),[](auto,auto){}).choice.count;
-        auto r=stack::run(reader,rank,count,std::atomic_bool(false),[](auto,auto){},local!=0,scale,fraction,surface!=0);
         for(int i=0;i<256;i++)scores[i]=float(rank[i*(rank.size()-1)/255].score/std::max(1e-20,rank.front().score));
+        if(order){info[3]=int(rank.size());info[2]=int(std::min(count,rank.size()));return;}
+        auto r=stack::run(reader,rank,count,std::atomic_bool(false),[](auto,auto){},local!=0,scale,fraction,surface!=0);
         std::copy(r.pixels.begin(),r.pixels.end(),out);
         info[5]=int(m.channels);info[6]=int(m.color);info[2]=int(r.count);info[3]=rank.size();info[4]=m.frame_count;
     });
