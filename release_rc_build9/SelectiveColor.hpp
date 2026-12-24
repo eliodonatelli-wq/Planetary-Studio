@@ -4,6 +4,7 @@
 
 namespace planetary::finish {
 struct SelectiveColor {
+    bool operator==(const SelectiveColor&)const=default;
     using Pixel=std::array<uint16_t,3>;
     struct HSV {float h,s;};
     bool sampled=false,byLuma=false,enabled=true;

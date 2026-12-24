@@ -5,7 +5,7 @@
 namespace planetary::finish {
 enum class DenoiseMode {Off, Classical, Neural};
 inline bool allowDenoise(const stack::Result& r) {
-    return r.w>=6&&r.h>=6&&size_t(r.w)*r.h<=2400000;
+    return r.w>=6&&r.h>=6&&size_t(r.w)<=r.pixels.max_size()/3/r.h&&r.pixels.size()==size_t(r.w)*r.h*3;
 }
 inline int reflectPixel(int p,int n) {
     // All callers' offsets are at most seven pixels and n >= 6.
@@ -55,52 +55,80 @@ inline stack::Result neuralDenoiseCore(const stack::Result& r){
     }
     return out;
 }
-inline stack::Result neuralDenoise(const stack::Result& r){
-    if(!allowDenoise(r))throw std::runtime_error("Denoise Lab supports images up to 2.4 megapixels.");
-    // Five radius-1 convolutions plus a radius-2 high-pass: supply seven
-    // mirrored input pixels so no output pixel sees the zero-padded edge.
-    constexpr int pad=7;
-    stack::Result halo=r;
-    halo.w+=2*pad;halo.h+=2*pad;halo.pixels.resize(size_t(halo.w)*halo.h*3);
-    for(int y=0;y<halo.h;++y)for(int x=0;x<halo.w;++x){
-        size_t src=3*(size_t(reflectPixel(y-pad,r.h))*r.w+reflectPixel(x-pad,r.w));
-        size_t dst=3*(size_t(y)*halo.w+x);
-        std::copy_n(r.pixels.data()+src,3,halo.pixels.data()+dst);
-    }
-    const auto full=neuralDenoiseCore(halo);
-    auto out=r;
-    for(int y=0;y<r.h;++y)
-        std::copy_n(full.pixels.data()+3*(size_t(y+pad)*full.w+pad),size_t(r.w)*3,out.pixels.data()+3*size_t(y)*r.w);
-    return out;
+inline void requireDenoise(const stack::Result& r){
+    if(!allowDenoise(r))throw std::runtime_error("Denoise requires a valid RGB image at least 6 pixels per side.");
 }
-inline stack::Result classicalDenoise(const stack::Result& r){
-    if(!allowDenoise(r))throw std::runtime_error("Denoise Lab supports images up to 2.4 megapixels.");
-    const int w=r.w,h=r.h,ww=w+4,hh=h+4;
-    constexpr int search=5;constexpr float inv=1.f/(.02f*.02f*25.f*3.f);
-    auto out=r;std::vector<float> sum(r.pixels.begin(),r.pixels.end()),den(size_t(w)*h,1.f);
-    std::vector<double> area(size_t(ww+1)*(hh+1));
-    for(int dy=-search;dy<=search;++dy)for(int dx=-search;dx<=search;++dx){
-        if(!dx&&!dy)continue;
-        // Match the laboratory NLM: reflect edge for shifted RGB, then reflect the distance map for patches.
-        for(int y=0;y<hh;++y){
-            const int a=reflectPixel(y-2,h),b=reflectPixel(a+dy,h);double acc=0;
-            for(int x=0;x<ww;++x){
-                const int c=reflectPixel(x-2,w),d=reflectPixel(c+dx,w);
-                const size_t j=3*(size_t(a)*w+c),u=3*(size_t(b)*w+d);
-                float diff=0;
-                for(int ch=0;ch<3;++ch){float q=(float(r.pixels[j+ch])-r.pixels[u+ch])/65535.f;diff+=q*q;}
-                acc+=diff;area[size_t(y+1)*(ww+1)+x+1]=acc+area[size_t(y)*(ww+1)+x+1];
+inline stack::Result neuralDenoise(const stack::Result& r)try{
+    requireDenoise(r);
+    // Five radius-one convolutions plus radius-two residual. Mirror only
+    // at real image edges and copy each output pixel from exactly one core.
+    constexpr int pad=7,block=512;
+    auto out=r;
+    for(int64_t y=0;y<r.h;y+=block)for(int64_t x=0;x<r.w;x+=block){
+        int w=std::min<int64_t>(block,r.w-x),h=std::min<int64_t>(block,r.h-y);
+        stack::Result tile{w+2*pad,h+2*pad,r.count};
+        tile.pixels.resize(size_t(tile.w)*tile.h*3);
+        auto mirror=[](int64_t i,int n){
+            while(i<0||i>=n)i=i<0?-i:2LL*n-i-2;
+            return size_t(i);
+        };
+        for(int j=0;j<tile.h;j++){
+            auto row=mirror(y+j-pad,r.h)*r.w;
+            for(int i=0;i<tile.w;i++)
+                std::copy_n(r.pixels.data()+3*(row+mirror(x+i-pad,r.w)),3,tile.pixels.data()+3*(j*tile.w+i));
+        }
+        auto filtered=neuralDenoiseCore(tile);
+        for(int j=0;j<h;j++)
+            std::copy_n(filtered.pixels.data()+3*((j+pad)*tile.w+pad),3*w,out.pixels.data()+3*((y+j)*r.w+x));
+    }
+    return out;
+}catch(const std::bad_alloc&){throw std::runtime_error("Insufficient memory for AI denoise. Close other images or crop the image.");}
+inline stack::Result classicalDenoise(const stack::Result& r)try{
+    requireDenoise(r);
+    if(r.w>std::numeric_limits<int>::max()/2-8||r.h>std::numeric_limits<int>::max()/2-8)
+        throw std::runtime_error("Image dimensions exceed the NLM reflection index range.");
+    // NLM reads 5 search pixels + 2 patch pixels. Full-width strips keep
+    // the original left-to-right sums. Carry one prefix row per shift to
+    // preserve IEEE rounding at strip boundaries, recomputing 4 patch rows.
+    constexpr int search=5;
+    constexpr float inv=1.f/(.02f*.02f*25.f*3.f);
+    const int w=r.w,h=r.h,ww=w+4;
+    const size_t stride=size_t(ww)+1;
+    const int rows=std::max(1,std::min(256,1048576/w));
+    auto out=r;
+    std::vector<double> carry(120*stride),area(stride*(rows+5));
+    for(int first=0;first<h;){
+        const int height=std::min(rows,h-first);
+        auto begin=r.pixels.begin()+3*size_t(first)*w;
+        std::vector<float> sum(begin,begin+3*size_t(height)*w),den(size_t(height)*w,1.f);
+        size_t shift=0;
+        for(int dy=-search;dy<=search;++dy)for(int dx=-search;dx<=search;++dx){
+            if(!dx&&!dy)continue;
+            double* prefix=carry.data()+stride*shift++;
+            std::copy_n(prefix,stride,area.data());
+            for(int y=0;y<height+4;++y){
+                int a=reflectPixel(first+y-2,h),b=reflectPixel(a+dy,h);
+                double acc=0;
+                for(int x=0;x<ww;++x){
+                    int c=reflectPixel(x-2,w),d=reflectPixel(c+dx,w);
+                    size_t j=3*(size_t(a)*w+c),u=3*(size_t(b)*w+d);
+                    float diff=0;
+                    for(int ch=0;ch<3;ch++){float q=(float(r.pixels[j+ch])-r.pixels[u+ch])/65535.f;diff+=q*q;}
+                    acc+=diff;area[(y+1)*stride+x+1]=acc+area[y*stride+x+1];
+                }
+            }
+            std::copy_n(area.data()+height*stride,stride,prefix);
+            for(int y=0;y<height;y++)for(int x=0;x<w;x++){
+                size_t j=size_t(y)*w+x,u=size_t(reflectPixel(first+y+dy,h))*w+reflectPixel(x+dx,w);
+                size_t a=y*stride+x,b=(y+5)*stride+x;
+                float s=std::exp(-float(std::max(0.,area[b+5]-area[b]-area[a+5]+area[a]))*inv);
+                den[j]+=s;for(int ch=0;ch<3;ch++)sum[3*j+ch]+=s*r.pixels[3*u+ch];
             }
         }
-        for(int y=0;y<h;++y)for(int x=0;x<w;++x){
-            const size_t j=size_t(y)*w+x, u=size_t(reflectPixel(y+dy,h))*w+reflectPixel(x+dx,w);
-            const size_t a=size_t(y)*(ww+1)+x,b=size_t(y+5)*(ww+1)+x;
-            const float s=std::exp(-float(std::max(0.,area[b+5]-area[b]-area[a+5]+area[a]))*inv);
-            den[j]+=s;for(int ch=0;ch<3;++ch)sum[3*j+ch]+=s*r.pixels[3*u+ch];
-        }
+        for(size_t i=0;i<den.size();++i)for(int c=0;c<3;c++)
+            out.pixels[3*(size_t(first)*w+i)+c]=uint16_t(std::lround(std::clamp(sum[3*i+c]/den[i],0.f,65535.f)));
+        first+=height;
     }
-    for(size_t i=0;i<den.size();++i)for(int c=0;c<3;++c)
-        out.pixels[3*i+c]=uint16_t(std::lround(std::clamp(sum[3*i+c]/den[i],0.f,65535.f)));
     return out;
-}
+}catch(const std::bad_alloc&){throw std::runtime_error("Insufficient memory for classical denoise. Close other images or crop the image.");}
 }

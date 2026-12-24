@@ -45,20 +45,20 @@ partial class Studio {
         percent.ValueChanged+=delegate{Plot();};
         quality.MouseLeftButtonDown+=delegate(object o,System.Windows.Input.MouseButtonEventArgs e){BrowseRank(e.GetPosition(quality).X);};
     }
-    static int[] lower={0,0,0,0,-180,0,0,0,0,0,0,0,50,50,50,-75,-75,-75,1,1,1,0,0,0,0,0,0,0,0};
-    static int[] upper={1,1,1,1,180,65,1,1,1,1,1,1,175,175,175,75,75,75,100,100,100,100,100,100,100,100,100,100,1};
-    Slider[] control=new Slider[29];
+    static int[] lower={0,0,0,0,-180,0,0,0,0,0,0,0,50,50,50,-75,-75,-75,1,1,1,0,0,0,0,0,0,0,0,0,2,1,-100,0,1};
+    static int[] upper={1,1,1,1,180,65,1,1,1,1,1,1,175,175,175,75,75,75,100,100,100,100,100,100,100,100,100,100,1,100,100,16,100,100,24};
+    Slider[] control=new Slider[35];
     CheckBox flipX,flipY,classic;
     Slider black;
     void SyncTools(){
-        for(int i=0;i<29;i++)if(control[i]!=null)control[i].Value=current.tools[i];
+        for(int i=0;i<control.Length;i++)if(control[i]!=null)control[i].Value=current.tools[i];
         flipX.IsChecked=current.tools[10]!=0;flipY.IsChecked=current.tools[11]!=0;
         classic.IsChecked=current.tools[28]!=0;
         for(int i=1;i<22;i++)mixer[i].Value=Math.Round(current.extra[i]*100);
         black.Value=current.extra[0]*10;
     }
     void ReadTools(State s){
-        for(int i=0;i<29;i++)if(control[i]!=null)s.tools[i]=(float)control[i].Value;
+        for(int i=0;i<control.Length;i++)if(control[i]!=null)s.tools[i]=(float)control[i].Value;
         s.tools[10]=flipX.IsChecked==true?1:0;s.tools[11]=flipY.IsChecked==true?1:0;
         s.tools[28]=classic.IsChecked==true?1:0;
         for(int i=1;i<22;i++)s.extra[i]=(float)mixer[i].Value/100;

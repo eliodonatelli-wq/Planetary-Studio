@@ -7,6 +7,7 @@
 namespace planetary::finish {
 // Port of LUMERYS Color & Tone's seven HSV ranges, without its global/tone controls.
 struct ColorMixer {
+    bool operator==(const ColorMixer&)const=default;
     static constexpr int bands=7, axes=3;
     std::array<std::array<float,axes>,bands> values{};
     bool active()const {

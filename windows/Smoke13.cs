@@ -41,7 +41,7 @@ partial class Studio {
         Assert13(mixer[1].Value==0&&editor.state.extra[1]==0,"Open tools follow Undo");
         await History(false);
         Assert13(mixer[1].Value==15&&editor.state.curves[1].Length==6,"Open tools follow Redo");
-        foreach(string label in new[]{"Processing Presets","Denoise Lab","Final Sharpen","Detail Bands"}){
+        foreach(string label in new[]{"Processing Presets","Denoise Lab","Final Finish","Detail Bands"}){
             Float(label);await Capture(tools[label],label.Replace(" ","_"));
         }
         Assert13(OwnedWindows.Cast<Window>().Count(w=>w.IsVisible)==7,"Seven independent visible palette windows");
@@ -140,7 +140,7 @@ partial class Studio {
         var legacy=cropped.Clone();legacy.tools[2]=legacy.tools[3]=.25f;
         using(var file=new BinaryWriter(File.Create("old.ppwin"))){
             file.Write("PPWIN3");
-            foreach(float number in legacy.Pack())file.Write(number);
+            foreach(float number in legacy.Pack().Take(272))file.Write(number);
             foreach(int value in legacy.values)file.Write(value);
             file.Write(legacy.lut);
         }
@@ -149,6 +149,19 @@ partial class Studio {
         colorOnly.IsChecked=true;
         await Render(raw,clean,true);
         Assert13(full.SequenceEqual(result),"Clear crop restores original basis");
+        control[29].Value=35;control[30].Value=11.5;control[31].Value=3;control[32].Value=-100;
+        await Apply();var luma16=result;
+        control[32].Value=100;await Apply();
+        Assert13(!luma16.SequenceEqual(result),"CLAHE Luma versus Chroma");
+        var noOrton=result;control[33].Value=25;control[34].Value=8;await Apply();
+        var finished16=result;Assert13(!noOrton.SequenceEqual(result),"Orton active");
+        Save("finish16.psproj",true);Save("finish16.ppwin",false);
+        await Render(raw,clean,true);await Load("finish16.psproj",true);
+        Assert13(finished16.SequenceEqual(result)&&control[30].Value==11.5&&control[34].Value==8,"Finish project roundtrip");
+        control[33].Value=11;control[34].Value=5;control[29].Value=0;await Apply();
+        colorOnly.IsChecked=false;strength.Value=100;await Load("finish16.ppwin",false);
+        Assert13(current.tools[33]==11&&current.tools[34]==5&&current.tools[29]==35,"Preset excludes Orton and includes CLAHE");
+        colorOnly.IsChecked=true;await Render(raw,clean,true);
         var state=new State();
         var auto=new Layer();auto.v[3]=1;auto.v[10]=48;auto.v[15]=.18f;auto.v[13]=.22f;
         var manual=new Layer();manual.v[0]=1;manual.v[15]=-.45f;

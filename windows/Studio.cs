@@ -73,7 +73,7 @@ partial class Studio : Window {
         public string lut="Jupiter.cube";
         public float[][] curves=Defaults();
         public float[] extra=new float[45];
-        public float[] tools={0,0,0,0,0,16,0,0,0,0,0,0,100,100,100,0,0,0,10,10,10,0,0,0,0,0,0,100,0};
+        public float[] tools={0,0,0,0,0,16,0,0,0,0,0,0,100,100,100,0,0,0,10,10,10,0,0,0,0,0,0,100,0,0,12.5f,2,0,0,6};
         public float[] Pack(){
             var data=new float[243+tools.Length];
             tools.CopyTo(data,243);
@@ -107,13 +107,14 @@ partial class Studio : Window {
         return d.ShowDialog(this)==true?d.FileName:null;
     }
     Studio(){
-        Title="Planetary Studio   /   Windows x64 RC13";
+        Title="Planetary Studio   /   Windows x64 Build 16";
         Width=Math.Min(1280,SystemParameters.WorkArea.Width);Height=Math.Min(900,SystemParameters.WorkArea.Height);
         Background=new SolidColorBrush(Color.FromRgb(14,18,26));Foreground=Brushes.White;
         percent=Knob(1,100,50);pixfrac=Knob(25,100,78);strength=Knob(0,200,100);black=Knob(0,120,0);
         autoPick=new CheckBox();flipX=new CheckBox{Foreground=Brushes.White};flipY=new CheckBox{Foreground=Brushes.White};classic=new CheckBox();
         for(int i=1;i<=21;i++)mixer[i]=Knob(-100,100,0);
-        for(int i=4;i<=27;i++)if(i<=5||i>=12)control[i]=Knob(lower[i],upper[i],current.tools[i]);
+        for(int i=4;i<control.Length;i++)if(i<=5||(i>=12&&i!=28))control[i]=Knob(lower[i],upper[i],current.tools[i]);
+        control[30].TickFrequency=control[31].TickFrequency=.1;
         for(int i=0;i<12;i++){
             sliders[i]=Knob(Min(i),max[i],0);
             int k=i;
@@ -133,7 +134,8 @@ partial class Studio : Window {
             else s.values[i]=Math.Max(Min(i),Math.Min(max[i],(int)(s.values[i]*scale)));
         }
         if(colorOnly.IsChecked==true)s.tools=(float[])current.tools.Clone();
-        else foreach(int i in new[]{21,22,23,24,26,27})s.tools[i]=Math.Min(100,(int)(s.tools[i]*scale));
+        else foreach(int i in new[]{21,22,23,24,26,27,29})s.tools[i]=Math.Min(100,(int)(s.tools[i]*scale));
+        s.tools[33]=current.tools[33];s.tools[34]=current.tools[34];
         foreach(var l in s.layers)for(int j=12;j<=16;j++){
             float limit=j==12?180:1;l.v[j]=Math.Max(-limit,Math.Min(limit,l.v[j]*scale));
         }
@@ -221,10 +223,10 @@ partial class Studio : Window {
         if(project&&path.EndsWith(".psproj",StringComparison.OrdinalIgnoreCase)){SaveCommon(path);return;}
         using(var b=new BinaryWriter(File.Create(path))){
             State snapshot=project?current:current.Portable();
-            b.Write(project?"PSWIN5":"PPWIN4");
+            b.Write(project?"PSWIN6":"PPWIN5");
             snapshot.WriteLayers(b);
             if(project)b.Write(raw.count);
-            foreach(float f in snapshot.Pack())b.Write(f);
+            foreach(float f in snapshot.Pack().Take(project?278:276))b.Write(f);
             foreach(int v in current.values)b.Write(v);
             b.Write(current.lut);
             if(project){
@@ -241,7 +243,8 @@ partial class Studio : Window {
             string prefix=project?"PSWIN":"PPWIN";
             if(b.BaseStream.Length>320000000)throw new Exception("Invalid length.");
             string format=b.ReadString();
-            if(format==(project?"PSWIN5":"PPWIN4")){
+            bool effects=format==(project?"PSWIN6":"PPWIN5");
+            if(effects||format==(project?"PSWIN5":"PPWIN4")){
                 s.ReadLayers(b,project);
                 format=project?"PSWIN4":"PPWIN3";
             }
@@ -250,15 +253,15 @@ partial class Studio : Window {
                 count=b.ReadInt32();if(count<1)throw new Exception("Invalid count");format="PSWIN3";
             }
             if(format==prefix+"2"||format==prefix+"3"){
-                var data=new float[format==prefix+"3"?272:243];
+                var data=new float[format==prefix+"3"?(effects?(project?278:276):272):243];
                 for(int i=0;i<data.Length;i++){
                     data[i]=b.ReadSingle();
                     if(!(Math.Abs(data[i])<=180))throw new Exception("Invalid numeric setting");
                 }
                 Array.Copy(data,s.extra,45);
-                if(data.Length==272){
-                    Array.Copy(data,243,s.tools,0,29);
-                    for(int i=0;i<29;i++)if(s.tools[i]<lower[i]||s.tools[i]>upper[i])throw new Exception("Invalid tool value");
+                if(data.Length>=272){
+                    Array.Copy(data,243,s.tools,0,data.Length-243);
+                    for(int i=0;i<s.tools.Length;i++)if(s.tools[i]<lower[i]||s.tools[i]>upper[i])throw new Exception("Invalid tool value");
                 }
                 for(int c=0;c<6;c++){
                     int n=(int)data[45+c*33];

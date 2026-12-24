@@ -94,6 +94,7 @@ partial class Studio {
     static object[] Items(D d,string name){return d.ContainsKey(name)?(object[])d[name]:new object[0];}
     static byte[] Bytes(Array a){var b=new byte[Buffer.ByteLength(a)];Buffer.BlockCopy(a,0,b,0,b.Length);return b;}
     static string[] valuesKeys="fine medium contrast ai radius denoiseAI denoiseNLM temp tint sat vib referenceAmount".Split(' ');
+    static string[] effectsKeys="claheAmount claheScale claheLimit claheBalance ortonAmount ortonRadius".Split(' ');
     static string[] toolsKeys="fineNoise mediumNoise coarseNoise finalAmount finalMasking limb mix".Split(' ');
     static string[] layerKeys="manual enabled invert luma sampled - - - range feather lo hi hue sat light temp tint".Split(' ');
     static string[] refsNames={"Jupiter.cube","Jupiter.cube","Saturn.txt","Mars.txt","Embedded"};
@@ -139,6 +140,7 @@ partial class Studio {
         var v=s.values;var t=s.tools;var sl=new D{{"black",s.extra[0]},{"feather",t[5]}};
         for(int i=0;i<12;i++)sl[valuesKeys[i]]=v[i];
         for(int i=0;i<7;i++)sl[toolsKeys[i]]=t[i+21];
+        for(int i=0;i<effectsKeys.Length;i++)sl[effectsKeys[i]]=t[29+i];
         int referenceIndex=Array.LastIndexOf(refsNames,s.lut);if(referenceIndex<0)referenceIndex=4;
         var p=new D{{"sliders",sl},{"deconv",v[3]>0?1:0},{"denoise",v[5]>0?2:v[6]>0?1:0},{"reference",v[11]==0?0:referenceIndex},
             {"gaussianBands",t[28]==0},{"gaussianSharp",t.Skip(18).Take(3).Select(x=>x/100f).ToArray()},
@@ -187,6 +189,13 @@ partial class Studio {
         s.values[Num(p,"deconv")==1?4:3]=0;
         if(Num(p,"denoise")!=2)s.values[5]=0;if(Num(p,"denoise")!=1)s.values[6]=0;
         for(int i=0;i<7;i++)t[21+i]=(float)Num(sl,toolsKeys[i],i==6?100:0);
+        for(int i=0;i<effectsKeys.Length;i++){
+            int k=29+i;t[k]=(float)Math.Max(lower[k],Math.Min(upper[k],Num(sl,effectsKeys[i],t[k])));
+        }
+        if(sl.ContainsKey("claheAmount")&&!sl.ContainsKey("claheBalance")){
+            bool lum=Num(sl,"claheLuma",1)!=0,chr=Num(sl,"claheChroma")!=0;
+            t[32]=lum==chr?0:lum?-100:100;if(!lum&&!chr)t[29]=0;
+        }
         t[28]=Num(p,"gaussianBands")==0?1:0;t[5]=(float)Num(sl,"feather",16);
         t[10]=(float)Num(p,"flipH");t[11]=(float)Num(p,"flipV");s.extra[0]=(float)Num(sl,"black");
         Triple(p,"bandRadius",t,12);Triple(p,"bandCenter",t,15);Triple(p,"gaussianSharp",t,18,100);

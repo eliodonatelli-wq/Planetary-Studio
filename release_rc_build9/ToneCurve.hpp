@@ -11,6 +11,7 @@ struct TonePoint {
     bool operator==(const TonePoint&)const=default;
 };
 struct ToneCurve {
+    bool operator==(const ToneCurve&)const=default;
     static constexpr int steps=4096;
     std::vector<TonePoint> points={{0,0},{1,1}};
     bool relative=false;

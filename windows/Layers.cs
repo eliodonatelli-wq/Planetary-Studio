@@ -37,7 +37,7 @@ partial class Studio {
             var s=Clone();s.Upgrade();
             s.layers.RemoveAll(l=>l.Manual);
             foreach(var l in s.layers){l.alpha=null;l.v[17]=0;}
-            Array.Clear(s.tools,0,5);s.active=0;return s;
+            s.tools[33]=0;s.tools[34]=6;Array.Clear(s.tools,0,5);s.active=0;return s;
         }
         public void WriteLayers(BinaryWriter b){
             b.Write(layers.Count);b.Write(active);

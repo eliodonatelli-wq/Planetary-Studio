@@ -61,12 +61,17 @@ partial class Studio {
             bands.Children.Add(Row(46,"* *",Band("Center",control[15+i],v=>v.ToString()),Band("Denoise",control[21+i],v=>v+"%")));
             bands.Children.Add(new Border{Height=1,Background=Ink("#374048")});
         }
-        bands.Children.Add(Row(48,"* 100",Txt("Double-click any slider to reset it.",11),Btn("Reset All",delegate{for(int i=0;i<3;i++){sliders[i].Value=0;control[12+i].Value=100;control[15+i].Value=control[21+i].Value=0;control[18+i].Value=10;}})));
+        bands.Children.Add(Row(26,"*",Txt("CLAHE · Local Contrast",14,mint)));
+        bands.Children.Add(Row(46,"* *",Band("Intensity",control[29],v=>v+"%"),Band("Luma ↔ Chroma",control[32],v=>((100-v)/2).ToString("0")+" / "+((100+v)/2).ToString("0"))));
+        bands.Children.Add(Row(46,"* *",Band("Local scale",control[30],v=>v.ToString("0.0")+"%"),Band("Contrast limit",control[31],v=>v.ToString("0.0")+"×")));
+        bands.Children.Add(Row(48,"* 100",Txt("Double-click any slider to reset it.",11),Btn("Reset All",delegate{for(int i=0;i<3;i++){sliders[i].Value=0;control[12+i].Value=100;control[15+i].Value=control[21+i].Value=0;control[18+i].Value=10;}control[29].Value=control[32].Value=0;control[30].Value=12.5;control[31].Value=2;})));
         Register("Detail Bands",450,bands);
         denoise=Options("Off","Non-Local Means","AI");
         denoise.SelectionChanged+=delegate{if(syncing)return;if(denoise.SelectedIndex!=1)sliders[6].Value=0;if(denoise.SelectedIndex!=2)sliders[5].Value=0;};
         Register("Denoise Lab",374,Col(Row(40,"*",Seg(denoise)),Band("Non-Local Means Amount",sliders[6],v=>v+"%"),Band("AI Amount",sliders[5],v=>v+"%"),Row(40,"*",Txt("One filter at a time, before Detail Bands.",11))));
-        Register("Final Sharpen",374,Col(Band("Amount",control[24],v=>v+"%"),Band("Masking",control[25],v=>v+"%"),Row(32,"*",Txt("Fine-radius finishing. Amount 0 bypasses it.",11))));
+        Register("Final Finish",374,Col(Row(26,"*",Txt("FINAL SHARPEN",12,mint)),Band("Amount",control[24],v=>v+"%"),Band("Masking",control[25],v=>v+"%"),Row(26,"*",Txt("ORTON EFFECT",12,mint)),
+            Band("Intensity",control[33],v=>v+"%"),Band("Radius",control[34],v=>v+" px"),
+            Row(32,"*",Txt("Soft luminous finish. Intensity 0 bypasses it.",11))));
         Gallery();
     }
     Button Step(int i,int dir){return Btn(dir<0?"−":"+",()=>control[18+i].Value+=dir);}

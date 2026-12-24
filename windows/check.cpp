@@ -1,5 +1,6 @@
 #include "engine.cpp"
 #include <iostream>
+#include <chrono>
 #include "color_tests.hpp"
 int main(){
     colorTests();
@@ -14,7 +15,7 @@ int main(){
         std::cout<<i<<" "<<std::accumulate(out.begin(),out.end(),0LL)<<"\n";
     }
     int v[12]={75,60,45,0,12,12};
-    float params[272]={};
+    float params[278]={};
     for(int c=0;c<6;c++){auto q=params+45+c*33;q[0]=4;q[2]=c==5?.5f:0;q[3]=1;q[4]=c==5?.5f:1;}
     double disk[4]={48,48,30,30};
     auto render=[&]{
@@ -33,4 +34,33 @@ int main(){
         if(warm!=render() || warm==previous)throw std::runtime_error("Cache mismatch "+std::to_string(step));
     }
     std::cout<<"Cache matches cold renders: luminance, denoise, Wiener, replacement image\n";
+    // Run the same exported entry as the desktop app. Compare warm edits
+    // with a fresh pipeline and time one full-resolution slider change.
+    constexpr int w=1024,h=720;
+    in.resize(w*h*3);out.resize(in.size());
+    for(size_t i=0;i<in.size();i++)in[i]=uint16_t(8000+((i*1777u) % 41000));
+    double geometry[]={512,360,500,355};int dims[2]={};
+    int settings[12]={75,60,45,0,12};
+    auto a=params+243;
+    a[12]=a[13]=a[14]=100;a[18]=a[19]=a[20]=10;a[24]=25;a[27]=100;
+    a[29]=25;a[30]=12.5f;a[31]=2;a[32]=-40;a[33]=20;a[34]=6;
+    auto calculate=[&](){
+        auto start=std::chrono::steady_clock::now();
+        if(auto err=process(w,h,in.data(),settings,"",out.data(),params,dims,nullptr,0,nullptr,0,0,0,geometry))throw std::runtime_error(err);
+        return std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();
+    };
+    auto cold=calculate();auto old=out;a[24]=35;
+    auto hot=calculate();auto warm=out;
+    cache.pipeline.reset();calculate();
+    if(out!=warm||old==warm)throw std::runtime_error("Final Sharpen cache");
+    settings[0]=12;calculate();auto upstream=out;
+    cache.pipeline.reset();calculate();
+    if(out!=upstream||out==warm)throw std::runtime_error("Band invalidation");
+    std::cout<<"Build16 1024x720 Wiener bands CLAHE Orton cold ms "<<cold<<" sharp edit ms "<<hot<<" cold/warm pixels identical\n";
+    // Cross both internal boundaries on the AI and NLM paths.
+    stack::Result tile{531,529,1,{in.begin(),in.begin()+531*529*3}};
+    auto ai=finish::neuralDenoise(tile),nlm=finish::classicalDenoise(tile);
+    if(ai.pixels==tile.pixels||nlm.pixels==tile.pixels)throw std::runtime_error("Denoise bypass");
+    stack::Result large{3840,2160,1};large.pixels.resize(size_t(large.w)*large.h*3);
+    if(!finish::allowDenoise(large))throw std::runtime_error("Denoise cap");
 }

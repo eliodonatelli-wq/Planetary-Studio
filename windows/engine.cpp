@@ -257,6 +257,9 @@ API const char* process(int w,int h,uint16_t*in,int*v,const char*lut,uint16_t*ou
             s.finishAmount=a[24]*.01f;s.finishMasking=a[25]*.01f;
             s.limbProtection=a[26]*.01f;s.deconvolutionMixPercent=int(a[27]);
             s.gaussianBands=!a[28];
+            s.claheAmount=a[29]/100.f;s.claheScale=a[30];s.claheLimit=a[31];
+            s.claheBalance=(a[32]+100.f)/200.f;
+            s.ortonAmount=a[33]/100.f;s.ortonRadius=a[34];
         }
         if(v[11]){
             auto name=std::filesystem::path(lut).filename();
@@ -282,7 +285,7 @@ API const char* process(int w,int h,uint16_t*in,int*v,const char*lut,uint16_t*ou
         if(crop.active)raw=stack::cropped(raw,crop);
         auto localDisk=disk;localDisk.cx-=region.x0;localDisk.cy-=region.y0;
         if(v[3]&&!finish::allowDeblur(raw,localDisk))throw std::runtime_error("AI unavailable at this size.");
-        if(s.denoiseAmount&&!finish::allowDenoise(raw))throw std::runtime_error("Denoise limited to 2.4 MP.");
+        if(s.denoiseAmount)finish::requireDenoise(raw);
         std::lock_guard<std::mutex> guard(cacheMutex);
         const std::array<int,4> bounds{region.x0,region.y0,w,h};
         const std::array<double,4> shape{disk.cx,disk.cy,disk.rx,disk.ry};
