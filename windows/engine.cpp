@@ -1,4 +1,5 @@
 #include <cstring>
+#include <mutex>
 #include <numeric>
 #include <functional>
 #include "FinishPipeline.hpp"
@@ -196,6 +197,18 @@ API const char* table(int channel,float* points,int length,float* samples){
         std::copy(values.begin(),values.end(),samples);
     });
 }
+// One working image shared across WPF worker threads. Pipeline borrows source.
+namespace {
+struct RenderCache {
+    stack::Result source;
+    std::array<int,4> bounds;
+    std::array<double,4> geometry;
+    std::shared_ptr<const colorref::Look> look;
+    std::unique_ptr<finish::Pipeline> pipeline;
+};
+std::mutex cacheMutex;
+RenderCache cache;
+}
 API const char* process(int w,int h,uint16_t*in,int*v,const char*lut,uint16_t*out,const float*params=nullptr,int*dims=nullptr,
     const float* layers=nullptr,int count=0,const uint8_t* masks=nullptr,int length=0,int active=0,int view=0,double* geometry=nullptr){
     return checked([&]{
@@ -270,7 +283,29 @@ API const char* process(int w,int h,uint16_t*in,int*v,const char*lut,uint16_t*ou
         auto localDisk=disk;localDisk.cx-=region.x0;localDisk.cy-=region.y0;
         if(v[3]&&!finish::allowDeblur(raw,localDisk))throw std::runtime_error("AI unavailable at this size.");
         if(s.denoiseAmount&&!finish::allowDenoise(raw))throw std::runtime_error("Denoise limited to 2.4 MP.");
-        auto r=finish::Pipeline(raw,disk,region.x0,region.y0,w,h).render(s,finish::ColorView(view));
+        std::lock_guard<std::mutex> guard(cacheMutex);
+        const std::array<int,4> bounds{region.x0,region.y0,w,h};
+        const std::array<double,4> shape{disk.cx,disk.cy,disk.rx,disk.ry};
+        // Managed buffers can move or be reused. Compare the actual ROI samples.
+        if(!cache.pipeline || cache.bounds!=bounds || cache.geometry!=shape ||
+           cache.source.w!=raw.w || cache.source.h!=raw.h || cache.source.pixels!=raw.pixels){
+            cache.pipeline.reset();
+            cache.source=std::move(raw);
+            cache.bounds=bounds;
+            cache.geometry=shape;
+            cache.pipeline=std::make_unique<finish::Pipeline>(cache.source,disk,region.x0,region.y0,w,h);
+        }
+        // Mac retains the look object. Reuse its identity only for identical data.
+        if(s.colorReference){
+            const auto& a=cache.look;
+            const auto& b=s.colorReference;
+            if(a && a->size==b->size && a->low==b->low && a->high==b->high &&
+               a->palette==b->palette && a->table==b->table)s.colorReference=a;
+            else cache.look=b;
+        }
+        stack::Result r;
+        try { r=cache.pipeline->render(s,finish::ColorView(view)); }
+        catch(...) { cache.pipeline.reset(); throw; }
         if(params&&dims){
             auto a=params+243;
             r=stack::oriented(std::move(r),{},a[10]!=0,a[11]!=0);

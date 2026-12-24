@@ -13,4 +13,24 @@ int main(){
         if(err||in==out){std::cerr<<i<<" "<<(err?err:"unchanged");return 1;}
         std::cout<<i<<" "<<std::accumulate(out.begin(),out.end(),0LL)<<"\n";
     }
+    int v[12]={75,60,45,0,12,12};
+    float params[272]={};
+    for(int c=0;c<6;c++){auto q=params+45+c*33;q[0]=4;q[2]=c==5?.5f:0;q[3]=1;q[4]=c==5?.5f:1;}
+    double disk[4]={48,48,30,30};
+    auto render=[&]{
+        auto error=process(96,96,in.data(),v,"",out.data(),params,nullptr,nullptr,0,nullptr,0,0,0,disk);
+        if(error)throw std::runtime_error(error);
+        return out;
+    };
+    for(int step=0;step<4;step++){
+        auto previous=render();
+        if(step==0){params[45]=6;params[48]=.5f;params[49]=.6f;params[50]=params[51]=1;}
+        if(step==1)v[5]=45;
+        if(step==2)v[4]=17;
+        if(step==3)for(auto& pixel:in)pixel/=2;
+        auto warm=render();
+        cache.pipeline.reset();
+        if(warm!=render() || warm==previous)throw std::runtime_error("Cache mismatch "+std::to_string(step));
+    }
+    std::cout<<"Cache matches cold renders: luminance, denoise, Wiener, replacement image\n";
 }
