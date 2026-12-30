@@ -1,0 +1,259 @@
+{
+  "deconvolution": {
+    "method": [
+      "wiener",
+      "ai"
+    ],
+    "radius_px": [
+      0,
+      14,
+      0.1,
+      0
+    ],
+    "mix": [
+      0,
+      100,
+      1,
+      100
+    ],
+    "subject": [
+      "planet",
+      "lunar_surface"
+    ],
+    "planet_amount": [
+      0,
+      100,
+      0,
+      0
+    ],
+    "lunar_amount": [
+      0,
+      100,
+      0,
+      0
+    ]
+  },
+  "bands": {
+    "algorithm": [
+      "gaussian",
+      "classic"
+    ]
+  },
+  "fine": {
+    "gain_fine": [
+      0,
+      100,
+      1,
+      0
+    ],
+    "noise_fine": [
+      0,
+      100,
+      1,
+      0
+    ],
+    "radius_fine": [
+      0.5,
+      1.75,
+      0.01,
+      1
+    ],
+    "center_fine": [
+      -75,
+      75,
+      1,
+      0
+    ],
+    "sharp_fine": [
+      0.01,
+      1,
+      0.01,
+      0.1
+    ]
+  },
+  "medium": {
+    "gain_medium": [
+      0,
+      100,
+      1,
+      0
+    ],
+    "noise_medium": [
+      0,
+      100,
+      1,
+      0
+    ],
+    "radius_medium": [
+      0.5,
+      1.75,
+      0.01,
+      1
+    ],
+    "center_medium": [
+      -75,
+      75,
+      1,
+      0
+    ],
+    "sharp_medium": [
+      0.01,
+      1,
+      0.01,
+      0.1
+    ]
+  },
+  "coarse": {
+    "gain_coarse": [
+      0,
+      100,
+      1,
+      0
+    ],
+    "noise_coarse": [
+      0,
+      100,
+      1,
+      0
+    ],
+    "radius_coarse": [
+      0.5,
+      1.75,
+      0.01,
+      1
+    ],
+    "center_coarse": [
+      -75,
+      75,
+      1,
+      0
+    ],
+    "sharp_coarse": [
+      0.01,
+      1,
+      0.01,
+      0.1
+    ]
+  },
+  "clahe": {
+    "intensity": [
+      0,
+      100,
+      0,
+      0
+    ],
+    "balance": [
+      -100,
+      100,
+      0,
+      0
+    ],
+    "local_scale": [
+      2,
+      100,
+      0,
+      12.5
+    ],
+    "contrast_limit": [
+      1,
+      16,
+      0,
+      2
+    ]
+  },
+  "denoise": {
+    "mode": [
+      "off",
+      "nlm",
+      "ai"
+    ],
+    "profile": [
+      "strong",
+      "detail"
+    ],
+    "nlm_amount": [
+      0,
+      100,
+      1,
+      0
+    ],
+    "ai_amount": [
+      0,
+      100,
+      1,
+      0
+    ]
+  },
+  "final": {
+    "amount": [
+      0,
+      100,
+      1,
+      0
+    ],
+    "masking": [
+      0,
+      100,
+      1,
+      0
+    ]
+  },
+  "orton": {
+    "orton_intensity": [
+      0,
+      100,
+      1,
+      0
+    ],
+    "orton_radius_px": [
+      1,
+      24,
+      1,
+      6
+    ]
+  },
+  "mask": {
+    "x": [
+      0,
+      32000000,
+      0,
+      0
+    ],
+    "y": [
+      0,
+      32000000,
+      0,
+      0
+    ],
+    "rx": [
+      0,
+      32000000,
+      0,
+      0
+    ],
+    "ry": [
+      0,
+      32000000,
+      0,
+      0
+    ],
+    "angle": [
+      -90,
+      90,
+      0,
+      0
+    ],
+    "feather": [
+      0,
+      60,
+      1,
+      16
+    ],
+    "limb": [
+      0,
+      100,
+      1,
+      0
+    ]
+  }
+}

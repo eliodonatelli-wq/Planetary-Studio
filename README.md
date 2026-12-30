@@ -2,14 +2,18 @@
 
 Source repository for Elio Donatelli's planetary astrophotography application.
 
-## Baseline
+## Mac Universal 19.6.1
+
+The [Universal build and connector](mac-universal-19.1/README.md) support Apple silicon and Intel Macs. The historical branch and source directory retain their 19.1 names. Run `bash mac-universal-19.1/build.sh` to build 19.6.1.
+
+## Historical baseline
 
 macOS release build 9 (22 December 2026), locally approved and installed. It
 includes SER/video processing, stack quality and selection, Gaussian Fine/Medium/Coarse
 wavelets, the original on-device AI deconvolution and denoise, adjustable color
 references, processing presets, project save/reopen, and native-resolution image export.
 
-## Build on macOS
+## Build the historical baseline on macOS
 
 Install Xcode Command Line Tools. The native UI uses Objective-C++/AppKit;
 the processing code is C++20 with Accelerate and other macOS frameworks.

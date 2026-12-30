@@ -62,6 +62,25 @@ struct MediaSource {
     std::optional<planetary::ser::Color> bayer;
 };
 class FrameReader {
+    Metadata aviMeta{};
+    std::vector<uint8_t> mosaic;
+    // Top-left parity is defined on the oriented frame returned by AviDecoder.
+    void readMosaic(uint32_t index,std::span<uint8_t> dst){
+        if(dst.size()!=aviMeta.frame_bytes)throw movieError(@"Invalid Bayer frame buffer.");
+        aviDecoder->read(index,mosaic);
+        constexpr int filters[4][4]={{0,1,1,2},{1,0,2,1},{1,2,0,1},{2,1,1,0}};
+        auto pat=filters[int(*bayer)-8];
+        int w=aviMeta.width,h=aviMeta.height;
+        for(int y=0;y<h;y++)for(int x=0;x<w;x++){
+            int i=y*w+x,own=pat[2*(y&1)+(x&1)];
+            int sum[3]={},n[3]={};
+            for(int j=std::max(y-1,0);j<=std::min(y+1,h-1);j++)
+                for(int k=std::max(x-1,0);k<=std::min(x+1,w-1);k++){
+                    int c=pat[2*(j&1)+(k&1)];sum[c]+=mosaic[j*w+k];n[c]++;
+                }
+            for(int c=0;c<3;c++)dst[3*i+c]=c==own?mosaic[i]:sum[c]/n[c];
+        }
+    }
     std::unique_ptr<planetary::ser::Reader> ser;
     std::shared_ptr<MovieSource> movie;
     std::shared_ptr<AviSource> avi;
@@ -121,22 +140,31 @@ public:
     explicit FrameReader(NSURL *url,MediaSource shared={}){
         NSString *ext=url.pathExtension.lowercaseString;
         if([ext isEqualToString:@"ser"]){
-            ser=std::make_unique<planetary::ser::Reader>(url.fileSystemRepresentation);
+            ser=std::make_unique<planetary::ser::Reader>(safe09::Read(url).name());
             serMeta=ser->metadata();
             bayer=shared.bayer;
             if(bayer&&serMeta.channels==1)serMeta.color=*bayer;
         }else if([ext isEqualToString:@"avi"]){
             avi=shared.avi?std::move(shared.avi):std::make_shared<AviSource>(url);
             aviDecoder=std::make_unique<AviDecoder>(url,avi);
+            aviMeta=avi->meta;
+            if(avi->rawMono&&shared.bayer){
+                bayer=shared.bayer;
+                if(int(*bayer)>=8&&int(*bayer)<=11){
+                    mosaic.resize(aviMeta.frame_bytes);
+                    aviMeta.color=planetary::ser::Color::rgb;
+                    aviMeta.channels=3;aviMeta.frame_bytes*=3;
+                }
+            }
         }else movie=shared.movie?std::move(shared.movie):std::make_shared<MovieSource>(url);
     }
-    const Metadata& metadata()const {return ser?serMeta:(avi?avi->meta:movie->meta);}
+    const Metadata& metadata()const {return ser?serMeta:(avi?aviMeta:movie->meta);}
     MediaSource source()const {return {movie,avi,bayer};}
     bool compressed()const{return bool(movie)||bool(avi);}
-    bool canSetBayer()const{return bool(ser)&&serMeta.channels==1;}
+    bool canSetBayer()const{return (ser&&serMeta.channels==1)||(avi&&avi->rawMono);}
     void read_frame(uint32_t index,std::span<uint8_t> dst){
         if(ser){ser->read_frame(index,dst);return;}
-        if(avi){aviDecoder->read(index,dst);return;}
+        if(avi){if(mosaic.empty())aviDecoder->read(index,dst);else readMosaic(index,dst);return;}
         if(index>=movie->time.size()||dst.size()!=movie->meta.frame_bytes)
             throw movieError(@"Frame index or buffer size is invalid.");
         const auto t=movie->time[index];

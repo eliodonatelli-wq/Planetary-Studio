@@ -25,6 +25,10 @@
     NSMenu *app=addMenu(@"Planetary Studio");
     item(app,@"Quit Planetary Studio",@selector(terminate:),@"q",NSApp);
     NSMenu *file=addMenu(@"File");
+    NSMenu *folders=addMenu(@"MCP Folders");
+    _inMenu09=item(folders,@"Allow Input Folder…",@selector(folder09:),@"",self);
+    _outMenu09=item(folders,@"Allow Export Folder…",@selector(folder09:),@"",self);
+    item(folders,@"Revoke Both",@selector(clearFolders09:),@"",self);
     item(file,@"Open Project…",@selector(openProject:),@"o",self);
     item(file,@"Import…",@selector(importMedia:),@"o",self).keyEquivalentModifierMask=NSEventModifierFlagCommand|NSEventModifierFlagShift;
     item(file,@"Save Project…",@selector(saveProject:),@"s",self);
@@ -45,11 +49,11 @@
     item(view,@"Zoom 2×",@selector(menuZoom:),@"2",self).tag=2;
     item(view,@"Zoom 4×",@selector(menuZoom:),@"4",self).tag=4;
     item(view,@"Processing Presets…",@selector(openPresets:),@"",self);
-    item(view,@"Final Finish…",@selector(openFinalSharpen:),@"",self);
+    item(view,@"Final Touch…",@selector(openFinalSharpen:),@"",self);
 
 }
 -(void)applicationDidFinishLaunching:(NSNotification*)note {
-    _gaussianBands=true;_gaussianSharp={.1f,.1f,.1f};_selections.emplace_back();
+    _last=last::neutral;_gaussianBands=true;_gaussianSharp={.1f,.1f,.1f};_selections.emplace_back();
 
     _curves=planetary::finish::ToneCurve::defaults();
     _after=true;[self configureMenus];
@@ -58,10 +62,10 @@
     _win=[[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,iw,ih)
         styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskResizable|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable
         backing:NSBackingStoreBuffered defer:NO];
-    _win.title=@"Planetary Studio 19.1";_win.contentMinSize=NSMakeSize(1008,665);
+    _win.title=@"Planetary Studio 19.6.1";_win.contentMinSize=NSMakeSize(1008,665);
     _win.appearance=[NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
     _win.backgroundColor=[NSColor colorWithSRGBRed:.065 green:.075 blue:.095 alpha:1];
-    NSToolbar *toolbar=[[NSToolbar alloc] initWithIdentifier:@"PlanetaryStudioOneViewZoom"];
+    NSToolbar *toolbar=[[NSToolbar alloc] initWithIdentifier:@"PlanetaryStudioMCPToolbar"];
     toolbar.delegate=self;toolbar.displayMode=NSToolbarDisplayModeLabelOnly;toolbar.visible=YES;_win.toolbar=toolbar;
     NSView *body=_win.contentView;
     auto button=[&](NSString *s, SEL a){return [NSButton buttonWithTitle:s target:self action:a];};
@@ -111,6 +115,7 @@
     _toggleStack=disabled(@"Show Stack",@selector(toggleStack:));
     _beforeAfter=disabled(@"Show Before",@selector(toggleContrast:));
     _saveFinished=primary(@"Export Image…",@selector(saveFinished:),NO);
+    _turnButton=disabled(@"Rotate…",@selector(openTurn:));
     _cropButton=disabled(@"Crop…",@selector(toggleCrop:));
     _clearCrop=disabled(@"Reset Crop",@selector(clearCrop:));
     _flipH=[NSButton checkboxWithTitle:@"Flip H" target:self action:@selector(changeOrientation:)];
@@ -124,7 +129,7 @@
     [_zoomValue setContentHuggingPriority:900 forOrientation:NSLayoutConstraintOrientationHorizontal];
     NSView *actionBar=[NSView new];slate(actionBar,8);
     _resetAll=disabled(@"Reset All",@selector(resetAllProcessing:));_resetAll.toolTip=@"Reset all processing controls, preserving the original stack.";
-    NSStackView *previewActions=[NSStackView stackViewWithViews:@[_toggleStack,_beforeAfter,_cropButton,_applyCrop,_clearCrop,_flipH,_flipV,button(@"Presets…",@selector(openPresets:)),_resetAll]];previewActions.spacing=8;
+    NSStackView *previewActions=[NSStackView stackViewWithViews:@[_toggleStack,_beforeAfter,_cropButton,_applyCrop,_clearCrop,_turnButton,_flipH,_flipV,button(@"Presets…",@selector(openPresets:)),_resetAll]];previewActions.spacing=4;
     previewActions.translatesAutoresizingMaskIntoConstraints=NO;_saveFinished.translatesAutoresizingMaskIntoConstraints=NO;
     [actionBar addSubview:previewActions];[actionBar addSubview:_saveFinished];
     [NSLayoutConstraint activateConstraints:@[
@@ -160,7 +165,7 @@
     _bayerPopup.font=[NSFont systemFontOfSize:11];_bayerPopup.hidden=YES;
     _bayerPopup.target=self;_bayerPopup.action=@selector(changeBayer:);
     _bayerPopup.toolTip=@"Override the SER header. Changing the pattern recalculates analysis and clears the current stack.";
-    _bayerPopup.accessibilityLabel=@"SER Bayer pattern";
+    _bayerPopup.accessibilityLabel=@"Bayer pattern";
     area(movie,_bayerPopup,124,2,87,23,NSViewMinXMargin);
     area(movie,_info,0,58,211,31,NSViewWidthSizable);
     area(movie,_slider,0,87,211,22,NSViewWidthSizable);
@@ -171,7 +176,11 @@
 
     _saveStack=disabled(@"Save Stack…",@selector(saveStack:));
     _stackInfo=wrap(@"Raw stack: global alignment, no finishing.");
-    area(movie,section(@"STACK"),0,151,210,18);
+    _stackMode=[NSSegmentedControl segmentedControlWithLabels:@[@"Manual",@"Auto A",@"Auto B"] trackingMode:NSSegmentSwitchTrackingSelectOne target:self action:@selector(changeStackMode:)];
+    _stackMode.controlSize=NSControlSizeSmall;_stackMode.selectedSegment=0;_stackMode.enabled=NO;
+    _stackMode.accessibilityLabel=@"Stack mode";
+    _stackMode.toolTip=@"Auto uses Global 2× Drizzle. A starts Planet at 60%, B starts Lunar Surface at 40%. Manual leaves edits unchanged. Save Stack exports raw pixels.";
+    area(movie,_stackMode,0,147,211,25,NSViewWidthSizable);
     area(movie,section(@"ALIGNMENT"),0,175,95,18);
     _alignment=[[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
     [_alignment addItemsWithTitles:@[@"Global",@"Local"]];
@@ -202,7 +211,9 @@
     _autoButton=disabled(@"Auto",@selector(runAuto:));
     _autoInfo=wrap(@"Auto selects how many frames to keep.");
     area(quality,title(@"Quality & Selection"),0,2,211,25,NSViewWidthSizable);
-    area(quality,_qualityInfo,0,35,211,33,NSViewWidthSizable);
+    _badInfo=sub(@"");_badInfo.font=[NSFont systemFontOfSize:10];area(quality,_badInfo,0,25,211,14,NSViewWidthSizable);
+    area(quality,_qualityInfo,0,39,211,33,NSViewWidthSizable);
+    _rgbButton=disabled(@"RGB Align…",@selector(openRGB08:));area(quality,_rgbButton,98,221,113,26);
     area(quality,_curve,0,73,211,54,NSViewWidthSizable);
     area(quality,sub(@"Sharpest"),4,128,73,18);area(quality,sub(@"Softest"),166,128,43,18,NSViewMinXMargin);
     area(quality,section(@"Keep the best frames"),0,150,144,18);
@@ -286,8 +297,8 @@
     compactMask(@"Limb Protection",_limb,_limbValue,248);
     _denoiseButton=disabled(@"Denoise Lab…",@selector(openDenoiseLab:));
     area(fin,_denoiseButton,0,269,211,24,NSViewWidthSizable);
-    _finalSharpButton=disabled(@"Final Finish…",@selector(openFinalSharpen:));
-    _finalSharpButton.toolTip=@"Open the final Amount and Masking controls.";
+    _finalSharpButton=disabled(@"Final Touch…",@selector(openFinalSharpen:));
+    _finalSharpButton.toolTip=@"Final Sharpen, Orton, Levels, Color and Dodge & Burn.";
     area(fin,_finalSharpButton,0,294,211,26,NSViewWidthSizable);
     area(color,title(@"Color"),0,2,100,25);
     area(color,[NSButton buttonWithTitle:@"Families…" target:self action:@selector(cloudOpen:)],108,2,103,25,NSViewMinXMargin);

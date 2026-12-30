@@ -1,0 +1,12 @@
+cmake_minimum_required(VERSION 3.21)
+project(PlanetaryStudio VERSION 19.6.1 LANGUAGES CXX OBJCXX)
+set(app "${CMAKE_CURRENT_SOURCE_DIR}/dist/Planetary Studio.app")
+add_executable(PlanetaryStudioBlink Blink.mm ../src/ser_reader.cpp)
+set_target_properties(PlanetaryStudioBlink PROPERTIES CXX_STANDARD 20 OBJCXX_STANDARD 20
+    OSX_ARCHITECTURES "arm64;x86_64" RUNTIME_OUTPUT_DIRECTORY "${app}/Contents/MacOS")
+target_include_directories(PlanetaryStudioBlink PRIVATE ../include)
+target_compile_options(PlanetaryStudioBlink PRIVATE -fobjc-arc -Wno-deprecated-declarations)
+target_link_libraries(PlanetaryStudioBlink PRIVATE "-framework AppKit" "-framework AVFoundation" "-framework ImageIO" "-framework CoreVideo" "-framework CoreMedia" "-framework QuartzCore" "-framework Accelerate" z)
+enable_testing()
+add_test(NAME universal COMMAND lipo "$<TARGET_FILE:PlanetaryStudioBlink>" -verify_arch arm64 x86_64)
+add_test(NAME signature COMMAND codesign --verify --deep --strict --all-architectures "${app}")

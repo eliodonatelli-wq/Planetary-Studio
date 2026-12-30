@@ -21,6 +21,13 @@
         x1=std::clamp(int(std::lround(_crop.r*r.w)),x0+1,r.w);
         y1=std::clamp(int(std::lround(_crop.b*r.h)),y0+1,r.h);
     }
+    if(_turnDegrees){
+        turn::Map m(x1-x0,y1-y0,_turnDegrees);
+        a=m.source(a.x,a.y);b=m.source(b.x,b.y);
+        auto outside=[](NSPoint p){return p.x<0||p.y<0||p.x>1||p.y>1;};
+        if(outside(b))return;
+        if(outside(a))a=b;
+    }
     auto source=[&](NSPoint p){
         if(_flipH.state==NSControlStateValueOn)p.x=1-p.x;
         if(_flipV.state==NSControlStateValueOn)p.y=1-p.y;
@@ -145,6 +152,7 @@
         [NSString stringWithFormat:@"%ld%@",long(_selectiveSliders[i].integerValue),((i>=1&&i<=3)?@"%":(i==4?@"°":@""))];
 }
 -(void)cancelColorPreview {
+    if(_image.pickWhite)[self stopWhite];
     [self stopColorBrush];
     _image.pickColor=nil;
     _samplePixels.reset();
@@ -159,6 +167,10 @@
 -(void)sampleSelectiveX:(double)x y:(double)y {
     if(!_samplePixels)return;
     const auto& r=*_samplePixels;
+    if(_turnDegrees){
+        auto p=turn::Map(r.w,r.h,_turnDegrees).source(x,y);x=p.x;y=p.y;
+        if(x<0||y<0||x>=1||y>=1)return;
+    }
     const int cx=std::clamp(int(x*r.w),0,r.w-1),cy=std::clamp(int(y*r.h),0,r.h-1);
     std::array<unsigned,3> sum{};unsigned n=0;
     for(int yy=std::max(0,cy-2);yy<=std::min(r.h-1,cy+2);++yy)
@@ -175,6 +187,7 @@
     [self contrastMove:nil];
 }
 -(IBAction)pickSelectiveColor:(id)sender {
+    [self stopWhite];
     if(!_stackResult||_image.cropMode)return;
     [self stopColorBrush];
     if(_image.pickColor){_image.pickColor=nil;_samplePixels.reset();}
@@ -324,5 +337,5 @@
         styleSlatePanel(_selectivePanel);
     }
     [self loadSelectionControls];
-    [_selectivePanel makeKeyAndOrderFront:nil];
+    if(!_settingPreset)[_selectivePanel makeKeyAndOrderFront:nil];
 }

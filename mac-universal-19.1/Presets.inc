@@ -31,6 +31,7 @@
 -(NSDictionary*)snapshotProcessing:(BOOL)portable {
     auto t=[self finishSettings];
     auto state=[NSMutableDictionary dictionary];
+    state[@"lastFinish"]=[self lastState];
     state[@"sliders"]=@{@"radius":@(_radius.doubleValue),@"mix":@(_deconvMix.doubleValue),@"ai":@(_aiSubject.selectedSegment==1?double(std::lround(dose::lunar(_aiDeconv.doubleValue))):_aiDeconv.doubleValue),
         @"planetPosition":@(_aiSubject.selectedSegment==0?_aiDeconv.doubleValue:_otherAIAmount),
         @"lunarPosition":@(_aiSubject.selectedSegment==1?_aiDeconv.doubleValue:_otherAIAmount),
@@ -67,7 +68,7 @@
     state[@"selections"]=selections;state[@"selected"]=@(portable?selected:t.selectedColor);
     const auto& m=t.mask;
     if(!portable&&m.active())state[@"detailMask"]=@[@(m.x/_stackResult->w),@(m.y/_stackResult->h),@(m.rx/_stackResult->w),@(m.ry/_stackResult->h),@(m.angle)];
-    state[@"flipH"]=@(_flipH.state==NSControlStateValueOn);state[@"flipV"]=@(_flipV.state==NSControlStateValueOn);
+    state[@"rotationDegrees"]=@(_turnDegrees);state[@"flipH"]=@(_flipH.state==NSControlStateValueOn);state[@"flipV"]=@(_flipV.state==NSControlStateValueOn);
     if(_crop.active)state[@"crop"]=@[@(_crop.l),@(_crop.t),@(_crop.r),@(_crop.b)];
     if(_customLook){
         const auto& l=*_customLook;
@@ -108,6 +109,7 @@
       if(!_denoisePanel)[self openDenoiseLab:nil];
       if(!_finalSharpPanel)[self openFinalSharpen:nil];
       _settingPreset=NO;
+      [self readLast:state[@"lastFinish"] strength:1];[self syncLast];
       _gaussianBands=state[@"gaussianBands"]?[state[@"gaussianBands"] boolValue]:false;
       NSArray *sharp=state[@"gaussianSharp"];for(int k=0;k<3;k++)_gaussianSharp[k]=sharp.count==3?std::clamp([sharp[k] floatValue],.01f,1.f):.1f;
       NSDictionary *sl=state[@"sliders"]?:@{};
@@ -186,6 +188,8 @@
               _customLook=std::move(l);[_referencePopup itemAtIndex:4].enabled=YES;[_referencePopup itemAtIndex:4].title=c[@"name"]?:@"Custom";
           }
       }
+      _turnDegrees=turn::normalize([state[@"rotationDegrees"] isKindOfClass:NSNumber.class]?[state[@"rotationDegrees"] doubleValue]:0);
+      [self syncTurn];
       _flipH.state=[state[@"flipH"] boolValue]?NSControlStateValueOn:NSControlStateValueOff;
       _flipV.state=[state[@"flipV"] boolValue]?NSControlStateValueOn:NSControlStateValueOff;
       _crop={}; NSArray *crop=state[@"crop"];
@@ -203,7 +207,9 @@
     if(!_stackResult)return nil;
     auto t=[self finishSettings];
     t.ortonAmount=0; // thumbnail represents the reusable recipe, not decorative finish
-    NSData *png=[self finishedExport:*_stackResult reference:_stackReference settings:t format:2 crop:_crop flipH:_flipH.state==NSControlStateValueOn flipV:_flipV.state==NSControlStateValueOn];
+    NSData *png=nil; _dbThumbnail=YES;
+    @try {png=[self finishedExport:*_stackResult reference:_stackReference settings:t format:2 crop:_crop flipH:_flipH.state==NSControlStateValueOn flipV:_flipV.state==NSControlStateValueOn];
+    } @finally {_dbThumbnail=NO;}
     auto src=CGImageSourceCreateWithData((__bridge CFDataRef)png,nullptr);
     if(!src)return nil;
     NSDictionary *opt=@{(__bridge NSString*)kCGImageSourceCreateThumbnailFromImageAlways:@YES,(__bridge NSString*)kCGImageSourceThumbnailMaxPixelSize:@320};
@@ -256,6 +262,12 @@
     const double factor=std::clamp(strength,0.,200.)/100.;
     if(factor==1.)return source;
     auto state=[source mutableCopy];
+    NSArray *lv=source[@"lastFinish"];
+    if([lv isKindOfClass:NSArray.class]&&lv.count==10){
+        auto scaled=[NSMutableArray array];
+        for(int k=0;k<10;k++)[scaled addObject:@(std::lerp(last::neutral[k],[lv[k] doubleValue],factor))];
+        state[@"lastFinish"]=scaled;
+    }
     auto sl=[(NSDictionary*)(source[@"sliders"]?:@{}) mutableCopy];
     for(NSString *key in @[@"radius",@"ai",@"contrast",@"fine",@"medium",@"fineNoise",@"mediumNoise",@"coarseNoise",@"temp",@"tint",@"sat",@"vib",@"black",@"limb",@"finalAmount",@"claheAmount",@"denoiseAI",@"denoiseNLM"])
         sl[key]=@([sl[key] doubleValue]*factor);
@@ -325,6 +337,7 @@
         for(NSString *key in @[@"temp",@"tint",@"sat",@"vib",@"black",@"referenceAmount"])
             sliders[key]=from[key]?:([key isEqualToString:@"referenceAmount"]?@100:@0);
         merged[@"sliders"]=sliders;
+        merged[@"lastFinish"]=[self lastColorsFrom:state];
         for(NSString *key in @[@"reference",@"custom",@"curves",@"mixer",@"selections",@"selected"]){
             if(state[key])merged[key]=state[key];else [merged removeObjectForKey:key];
         }

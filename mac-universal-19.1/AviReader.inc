@@ -12,7 +12,7 @@ class AviFile {
     std::ifstream input;
 public:
     uint64_t size;
-    explicit AviFile(NSURL *url):input(url.fileSystemRepresentation,std::ios::binary){
+    explicit AviFile(NSURL *url):input(safe09::Read(url).name(),std::ios::binary){
         if(!input)throw movieError(@"Could not open AVI.");
         input.seekg(0,std::ios::end);auto end=input.tellg();
         if(end<12)throw movieError(@"Incomplete AVI file.");size=uint64_t(end);
@@ -99,6 +99,7 @@ struct AviSource {
                             if(n>256||uint64_t(off)+4*n>format.n)throw movieError(@"Unsupported AVI palette.");
                             std::vector<uint8_t> p(4*n);f.get(format.at+off,p);
                             for(unsigned i=0;i<n;++i)palette.push_back({p[4*i+2],p[4*i+1],p[4*i]});
+                            rawMono=std::all_of(palette.begin(),palette.end(),[](auto p){return p[0]==p[1]&&p[1]==p[2];});
                         }
                     });
                 }else if(type==aviTag('m','o','v','i'))findFrames(c.at+4,c.at+c.n,0);
@@ -145,7 +146,14 @@ public:
         for(size_t y=0;y<h;y++){
             const auto *r=buffer.data()+(info->topDown?y:h-1-y)*stride;
             auto *p=dst.data()+y*w*m.channels;
-            if(info->rawMono){std::copy_n(r,w,p);continue;}
+            if(info->rawMono){
+                if(info->palette.empty())std::copy_n(r,w,p);
+                else for(size_t x=0;x<w;++x){
+                    if(r[x]>=info->palette.size())throw movieError(@"Invalid grayscale AVI palette index.");
+                    p[x]=info->palette[r[x]][0];
+                }
+                continue;
+            }
             for(size_t x=0;x<w;x++,p+=3,r+=pixel){
                 if(pixel==1){
                     if(*r>=info->palette.size())throw movieError(@"Invalid AVI palette index.");

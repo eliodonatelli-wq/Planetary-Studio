@@ -1,0 +1,20 @@
+{
+  "name": "planetary-studio-mcp",
+  "version": "1.0.0",
+  "description": "Controllo di Planetary Studio: apertura ed esportazione autorizzate, stacking, RGB Align, dettagli e colore; workflow planetario assistito.",
+  "mcpServers": "./mcp.json",
+  "interface": {
+    "displayName": "Planetary Studio MCP",
+    "shortDescription": "Controllo e sviluppo planetario in Planetary Studio",
+    "defaultPrompt": [
+      "Analizza ed elabora il pianeta aperto in Planetary Studio."
+    ],
+    "logo": "./assets/planetary-studio.png",
+    "composerIcon": "./assets/planetary-studio.png",
+    "composerIconDark": "./assets/planetary-studio.png",
+    "category": "Productivity",
+    "developerName": "Planetary Studio"
+  },
+  "skills": "./skills/",
+  "category": "Productivity"
+}

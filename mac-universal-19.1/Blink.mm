@@ -1,11 +1,20 @@
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <sys/stat.h>
+#include <fcntl.h>
+#include <unistd.h>
+#include <CommonCrypto/CommonDigest.h>
 #include "Softness.hpp"
 #include "Dose.hpp"
 #import <Cocoa/Cocoa.h>
 #include "planetary/ser_reader.hpp"
+#include "Safe09.hpp"
 #include "MovieReader.inc"
 #include "Quality.hpp"
 #include "Auto.hpp"
 #include "Stack.hpp"
+#include "Damage.hpp"
+#include "RGB08.hpp"
 #include "Contrast.hpp"
 #include "Wavelet.hpp"
 #include "Wiener.hpp"
@@ -13,6 +22,7 @@
 #include "Orientation.hpp"
 #include "Color.hpp"
 #include "Export.hpp"
+#include "DB.hpp"
 #include "OrtonPresetState.inc"
 #include <atomic>
 #include <chrono>
@@ -105,21 +115,28 @@ static ResettableSlider *makeResettableSlider(double value,double minimum,double
  _press=pt;_lastPress=e.timestamp;[super mouseDown:e];
 }
 @end
+#include "Rotate.hpp"
 @interface BlinkView : NSView
+@property double turnRadians;
+@property NSSize turnSource;
 @property(strong) NSImage *image;
 @property(copy) void (^step)(NSInteger);
 @property(copy) void (^zoomChanged)(void);
+@property(copy) void (^pickWhite)(double x,double y);
 @property(copy) void (^pickColor)(double x,double y);
 @property(copy) void (^brushColor)(NSPoint from,NSPoint to,BOOL begins);
 @property(copy) void (^brushEnded)(void);
 @property(copy) void (^brushOpacityWheel)(double delta);
 @property(copy) void (^brushAdjustment)(double dx,double dy);
+@property(copy) void (^dbPoint)(NSPoint,int);
+@property double dbDiameter;
 @property double brushDiameter; // actual source/crop pixels
 @property double brushSoftness;
 @property double brushOpacity;
 -(BOOL)brushPreviewFilled;
 -(double)brushPreviewAlphaAt:(double)rho;
 -(NSRect)brushCursorRect;
+-(bool)dCopyPixels:(planetary::stack::Result&)view;
 -(bool)previewMatches:(const planetary::stack::Result&)r;
 @property double zoom;
 @property BOOL cropMode;
@@ -208,10 +225,10 @@ static ResettableSlider *makeResettableSlider(double value,double minimum,double
     return .55*std::clamp(_brushOpacity,0.,1.)*planetary::finish::Balance::soft(float((1.-rho)*r/fade));
 }
 -(NSRect)brushCursorRect {
-    if(!_brushColor||_cropMode||!_pixels||!_brushHover||_brushDiameter<=0)return NSZeroRect;
+    if((!_brushColor&&!self.dbPoint)||_cropMode||!_pixels||!_brushHover||(_brushColor?_brushDiameter:self.dbDiameter)<=0)return NSZeroRect;
     const auto image=[self imageRect];
     if(!NSPointInRect(_brushPointer,NSIntersectionRect(image,self.bounds)))return NSZeroRect;
-    const double d=_brushDiameter*NSWidth(image)/CGImageGetWidth(_pixels);
+    const double d=(_brushColor?_brushDiameter:self.dbDiameter)*NSWidth(image)/CGImageGetWidth(_pixels);
     return NSMakeRect(_brushPointer.x-d/2,_brushPointer.y-d/2,d,d);
 }
 -(void)updateBrushPointer:(NSEvent*)e visible:(BOOL)visible {
@@ -239,14 +256,27 @@ static ResettableSlider *makeResettableSlider(double value,double minimum,double
 -(void)setCropMode:(BOOL)x{_cropMode=x;_drawingCrop=NO;if(!x)_draft={};[self setNeedsDisplay:YES];}
 -(planetary::stack::Crop)cropSelection{return _draft;}
 -(void)setCropSelection:(planetary::stack::Crop)c{_draft=c;[self setNeedsDisplay:YES];if(self.cropChanged)self.cropChanged();}
+-(NSRect)sourceRect {
+    NSRect r=[self imageRect];
+    if(!self.turnRadians||!_pixels)return r;
+    double w=NSWidth(r)*self.turnSource.width/CGImageGetWidth(_pixels);
+    double h=NSHeight(r)*self.turnSource.height/CGImageGetHeight(_pixels);
+    return NSMakeRect(NSMidX(r)-w/2,NSMidY(r)-h/2,w,h);
+}
+-(NSPoint)sourcePoint:(NSPoint)p {
+    if(!self.turnRadians)return p;
+    NSRect r=[self imageRect];double x=p.x-NSMidX(r),y=p.y-NSMidY(r);
+    double c=cos(self.turnRadians),s=sin(self.turnRadians);
+    return NSMakePoint(NSMidX(r)+c*x-s*y,NSMidY(r)+s*x+c*y);
+}
 -(NSRect)draftRectangle{
     if(!_draft.active)return NSZeroRect;
-    auto r=[self imageRect];
+    auto r=[self sourceRect];
     return NSMakeRect(NSMinX(r)+_draft.l*r.size.width,NSMaxY(r)-_draft.b*r.size.height,
                       (_draft.r-_draft.l)*r.size.width,(_draft.b-_draft.t)*r.size.height);
 }
 -(NSRect)dragRectangle{
-    const auto r=[self imageRect];
+    const auto r=[self sourceRect];
     if(_moving){
         auto x=std::clamp(_original.origin.x+_pointer.x-_anchor.x,NSMinX(r),std::max(NSMinX(r),NSMaxX(r)-_original.size.width));
         auto y=std::clamp(_original.origin.y+_pointer.y-_anchor.y,NSMinY(r),std::max(NSMinY(r),NSMaxY(r)-_original.size.height));
@@ -296,6 +326,19 @@ static ResettableSlider *makeResettableSlider(double value,double minimum,double
 -(BOOL)isOpaque {return YES;}
 -(void)dealloc {if(_brushModifierMonitor)[NSEvent removeMonitor:_brushModifierMonitor];if(_pixels)CGImageRelease(_pixels);}
 -(size_t)previewBits {return _pixels?CGImageGetBitsPerComponent(_pixels):0;}
+-(bool)dCopyPixels:(planetary::stack::Result&)view {
+ if(!_pixels||[self previewBits]!=16)return false;
+ size_t w=CGImageGetWidth(_pixels),h=CGImageGetHeight(_pixels);
+ if(!w||!h||w*h>4000000||CGImageGetBytesPerRow(_pixels)!=8*w)return false;
+ view.w=w;view.h=h;view.pixels.resize(3*w*h);
+ auto bytes=CGDataProviderCopyData(CGImageGetDataProvider(_pixels));if(!bytes)return false;
+ bool ok=CFDataGetLength(bytes)>=8*w*h;
+ if(ok){
+    auto p=(const uint16_t*)CFDataGetBytePtr(bytes);
+    for(size_t i=0;i<w*h;++i)for(int c=0;c<3;++c)view.pixels[3*i+c]=p[4*i+c];
+ }
+ CFRelease(bytes);return ok;
+}
 -(bool)previewMatches:(const planetary::stack::Result&)r {
     if(!_pixels||[self previewBits]!=16||CGImageGetWidth(_pixels)!=r.w||CGImageGetHeight(_pixels)!=r.h)return false;
     auto data=CGDataProviderCopyData(CGImageGetDataProvider(_pixels));
@@ -318,6 +361,14 @@ static ResettableSlider *makeResettableSlider(double value,double minimum,double
 -(void)setImage:(NSImage*)im {
     [self setImage:im sourcePixels:im?[im CGImageForProposedRect:nullptr context:nil hints:nil]:nullptr];
 }
+-(BOOL)lastMatches:(const planetary::stack::Result&)r {
+    if(!_pixels||CGImageGetWidth(_pixels)!=r.w||CGImageGetHeight(_pixels)!=r.h)return NO;
+    auto data=CGDataProviderCopyData(CGImageGetDataProvider(_pixels));
+    if(!data)return NO;
+    auto q=(const uint16_t*)CFDataGetBytePtr(data);bool ok=true;
+    for(size_t i=0;i<r.pixels.size();i++)if(q[i/3*4+i%3]!=r.pixels[i]){ok=false;break;}
+    CFRelease(data);return ok;
+}
 -(void)setImage:(NSImage*)im sourcePixels:(CGImageRef)next {
     NSImage *previous=_image;
     if(!previous||!im||!NSEqualSizes(previous.size,im.size))_pan=NSZeroPoint;
@@ -336,6 +387,11 @@ static ResettableSlider *makeResettableSlider(double value,double minimum,double
         CGContextSetInterpolationQuality(ctx,(_zoom<0)?kCGInterpolationNone:kCGInterpolationHigh);
         CGContextDrawImage(ctx,NSRectToCGRect([self imageRect]),_pixels);
         if(_cropMode&&(_drawingCrop||_draft.active)){
+            CGContextSaveGState(ctx);
+            auto frame=[self imageRect];
+            CGContextTranslateCTM(ctx,NSMidX(frame),NSMidY(frame));
+            CGContextRotateCTM(ctx,-self.turnRadians);
+            CGContextTranslateCTM(ctx,-NSMidX(frame),-NSMidY(frame));
             auto rect=_drawingCrop?[self dragRectangle]:[self draftRectangle];
             if(self.ellipseMode){
                 CGContextSaveGState(ctx);CGContextTranslateCTM(ctx,NSMidX(rect),NSMidY(rect));
@@ -352,6 +408,7 @@ static ResettableSlider *makeResettableSlider(double value,double minimum,double
             if(rect.size.width>=4&&rect.size.height>=4)
                 for(int y=0;y<3;y++)for(int x=0;x<3;x++)if(x!=1||y!=1)
                     NSRectFill(NSMakeRect(NSMinX(rect)+x*rect.size.width/2-3,NSMinY(rect)+y*rect.size.height/2-3,6,6));
+            CGContextRestoreGState(ctx);
         }
         const auto cursor=[self brushCursorRect];
         if(!NSIsEmptyRect(cursor)){
@@ -446,10 +503,10 @@ static ResettableSlider *makeResettableSlider(double value,double minimum,double
     if(_adjustingBrush){_adjustingBrush=NO;[self updateBrushPointer:e visible:YES];return;}
     [super rightMouseUp:e];
 }
--(BOOL)acceptsFirstMouse:(NSEvent*)e {return self.pickColor!=nil||self.brushColor!=nil;}
+-(BOOL)acceptsFirstMouse:(NSEvent*)e {return self.pickWhite!=nil||self.pickColor!=nil||self.brushColor!=nil||self.dbPoint!=nil;}
 -(void)resetCursorRects {
     [super resetCursorRects];
-    if(self.brushColor)[self addCursorRect:NSIntersectionRect([self imageRect],self.bounds) cursor:NSCursor.crosshairCursor];
+    if(self.brushColor||self.dbPoint)[self addCursorRect:NSIntersectionRect([self imageRect],self.bounds) cursor:NSCursor.crosshairCursor];
 }
 -(NSPoint)colorBrushPoint:(NSEvent*)e {
     NSRect r=[self imageRect];NSPoint p=[self convertPoint:e.locationInWindow fromView:nil];
@@ -457,11 +514,11 @@ static ResettableSlider *makeResettableSlider(double value,double minimum,double
 }
 -(void)mouseDown:(NSEvent*)e {
     [self.window makeFirstResponder:self];
-    if(self.pickColor){
+    if(self.pickWhite||self.pickColor){
         const NSRect r=[self imageRect];
         const NSPoint p=[self convertPoint:e.locationInWindow fromView:nil];
         if(NSPointInRect(p,r)){
-            auto pick=self.pickColor;
+            auto pick=self.pickWhite?:self.pickColor;
             pick((p.x-NSMinX(r))/NSWidth(r),(NSMaxY(r)-p.y)/NSHeight(r));
         }
         return;
@@ -474,9 +531,13 @@ static ResettableSlider *makeResettableSlider(double value,double minimum,double
         }
         return;
     }
+    if(self.dbPoint&&!_cropMode){
+        if(NSPointInRect([self convertPoint:e.locationInWindow fromView:nil],[self imageRect]))self.dbPoint([self colorBrushPoint:e],0);
+        return;
+    }
     if(!_cropMode)return;
-        _anchor=_pointer=[self convertPoint:e.locationInWindow fromView:nil];
-        _drawingCrop=NSPointInRect(_anchor,NSInsetRect([self imageRect],-5,-5));
+        _anchor=_pointer=[self sourcePoint:[self convertPoint:e.locationInWindow fromView:nil]];
+        _drawingCrop=NSPointInRect(_anchor,NSInsetRect([self sourceRect],-5,-5));
         _original=[self draftRectangle];_resizing=_moving=false;_edgeX=_edgeY=0;
         if(_draft.active){
             double best=81;
@@ -496,16 +557,18 @@ static ResettableSlider *makeResettableSlider(double value,double minimum,double
         if(_paintingColor){auto next=[self colorBrushPoint:e];self.brushColor(_lastBrushPoint,next,NO);_lastBrushPoint=next;}
         return;
     }
+    if(self.dbPoint&&!_cropMode){[self updateBrushPointer:e visible:YES];self.dbPoint([self colorBrushPoint:e],1);return;}
     if(_cropMode){
-        if(_drawingCrop){_pointer=[self convertPoint:e.locationInWindow fromView:nil];[self setNeedsDisplay:YES];}
+        if(_drawingCrop){_pointer=[self sourcePoint:[self convertPoint:e.locationInWindow fromView:nil]];[self setNeedsDisplay:YES];}
     }else [self panX:e.deltaX y:(self.isFlipped?e.deltaY:-e.deltaY)];
 }
 -(void)mouseUp:(NSEvent*)e {
     if(_paintingColor){_paintingColor=false;[self updateBrushPointer:e visible:YES];if(self.brushEnded)self.brushEnded();return;}
+    if(self.dbPoint&&!_cropMode){self.dbPoint(NSZeroPoint,2);return;}
     if(!_drawingCrop)return;
-    _pointer=[self convertPoint:e.locationInWindow fromView:nil];
+    _pointer=[self sourcePoint:[self convertPoint:e.locationInWindow fromView:nil]];
     _drawingCrop=NO;[self setNeedsDisplay:YES];
-    const auto box=[self dragRectangle],image=[self imageRect];
+    const auto box=[self dragRectangle],image=[self sourceRect];
     if(box.size.width<4||box.size.height<4)return;
     [self setCropSelection:{(NSMinX(box)-NSMinX(image))/image.size.width,
         (NSMaxY(image)-NSMaxY(box))/image.size.height,(NSMaxX(box)-NSMinX(image))/image.size.width,
@@ -620,6 +683,7 @@ static void styleSlatePanel(NSPanel *panel) {
     body.autoresizesSubviews=YES;
     [panel setFrameTopLeftPoint:top];
 }
+#include "Levels.inc"
 #include "CurvePanel.inc"
 @interface Browser : NSObject <NSApplicationDelegate,NSToolbarDelegate,NSTextFieldDelegate>
 -(void)updateRankLabel;
@@ -627,6 +691,27 @@ static void styleSlatePanel(NSPanel *panel) {
 -(IBAction)changeExact:(id)sender;
 @end
 @implementation Browser {
+    std::optional<double> _previousTurn,_previousSharp;
+    dispatch_block_t _cUndo; NSUInteger _cRev; NSString *_cNote;
+    NSDictionary *_dbConfig;
+    NSMutableArray *_dbPaths,*_dbPath;
+    NSArray *_dbGeo;
+    std::weak_ptr<planetary::stack::Result> _dbOwner;
+    std::unique_ptr<db11::Photo> _dbEngine;
+    NSUInteger _dbCount,_dbPainted;
+    NSMutableArray *_dbLive;
+    NSURL *_dbLegacyURL;
+    int _dbView; BOOL _dbThumbnail;
+    NSPanel *_dbPanel;
+    NSSegmentedControl *_dbTool,*_dbMode,*_dbCompare;
+    NSSlider *_dbSliders[9];
+    NSTextField *_dbValues[9],*_dbInfo;
+    NSUInteger _mcpRender;
+    std::weak_ptr<const planetary::stack::Result> _dOwner,_legacyOwner;
+    NSString *_dID;
+    NSDictionary *_dPrev;
+    NSUInteger _dRev;
+    NSToolbarItem *_mcpButton; NSTimer *_mcpTimer; int _mcpSocket; NSString *_mcpPath;
     NSWindow *_win;
     NSSegmentedControl *_stage;
     NSScrollView *_stageScroll;
@@ -637,6 +722,12 @@ static void styleSlatePanel(NSPanel *panel) {
     NSButton *_back, *_next;
     std::shared_ptr<FrameReader> _reader;
     NSUInteger _openRequest;
+    NSFileHandle *_input09,*_output09;NSMenuItem *_inMenu09,*_outMenu09;BOOL _mcpLoading; NSString *_mcpIO;
+
+    std::weak_ptr<const planetary::stack::Result> _serOutput;
+    std::shared_ptr<std::atomic_bool> _serJob;
+    size_t _serSelected;
+    NSString *_serReceipt;
     BOOL _stillMode;
     bool _surfaceMode;
     NSSegmentedControl *_targetMode;
@@ -644,7 +735,11 @@ static void styleSlatePanel(NSPanel *panel) {
     std::vector<uint8_t> _raw;
     NSInteger _index;
     NSURL *_url;
-    NSTextField *_qualityInfo;
+    NSTextField *_qualityInfo,*_badInfo,*_rgbVal[4],*_rgbNote;
+    NSPanel *_rgbPanel;NSButton *_rgbButton;NSSlider *_rgbSl[4];NSString *_rgbReason;
+    std::shared_ptr<damage::Report> _damage;
+    rgb08::Shift _rgbOffset;
+    std::shared_ptr<rgb08::Image> _rgbAligned;
     QualityCurve *_curve;
     std::shared_ptr<Rank> _rank;
     std::vector<int> _rankByIndex;
@@ -667,6 +762,7 @@ static void styleSlatePanel(NSPanel *panel) {
     NSSlider *_maskFeather,*_maskAngle;
     NSTextField *_maskFeatherValue,*_maskAngleValue;
     BOOL _editingMask;
+    NSSegmentedControl *_stackMode; NSInteger _manualScale,_manualAlignment; BOOL _forcedScale;
     NSPopUpButton *_scalePopup,*_alignment;
     NSSlider *_pixfrac;NSTextField *_pixfracValue,*_pixfracLabel;
     planetary::quality::Frame _nativeStackReference;
@@ -712,7 +808,20 @@ static void styleSlatePanel(NSPanel *panel) {
     NSSlider *_claheBalance;NSTextField *_claheBalanceText;
     NSTextField *_mediumNoiseText,*_coarseNoiseText;
     NSButton *_beforeAfter,*_mixerButton,*_selectiveButton,*_curvesButton,*_finalSharpButton;
-    NSPanel *_finalSharpPanel;
+    NSPanel *_finalSharpPanel,*_lastPanel;
+    FinishGraph *_lastGraph;
+    NSSlider *_lastSlider[10];
+    NSTextField *_lastValue[10],*_lastNote;
+    NSButton *_whiteButton;
+    last::Params _last;
+    last::Hist _lastBins;
+    std::optional<last::Image> _lastBase;
+    BOOL _lastOnly;
+    double _turnDegrees;
+    NSPanel *_turnPanel;
+    NSButton *_turnButton;
+    NSSlider *_turnSlider;
+    NSTextField *_turnField;
     NSSlider *_finalAmount,*_finalMasking,*_ortonAmount,*_ortonRadius;
     NSTextField *_finalAmountValue,*_finalMaskingValue,*_ortonAmountValue,*_ortonRadiusValue;
     NSPanel *_curvesPanel;
@@ -753,7 +862,7 @@ static void styleSlatePanel(NSPanel *panel) {
     bool _familyTransfer;
     NSData *_familyTestMasks;
     std::vector<uint16_t> _familyTestRGB;
-    NSData *_cloudBase,*_cloudData;
+    NSData *_familyLimbMap; FamilySlider *_familyLimb; NSTextField *_familyLimbLabel; NSData *_cloudBase,*_cloudData;
     int _cloudWidth;
     NSPanel *_cloudPanel;
     NSButton *_cloudOn; std::vector<float> _cloudBlur; FamilySlider *_soft; NSTextField *_softLabel; FamilySlider *_cloudAmount; NSTextField *_cloudPercent;
@@ -779,10 +888,16 @@ static void styleSlatePanel(NSPanel *panel) {
     NSInteger _lastRadius;
     std::unique_ptr<planetary::finish::Pipeline> _pipeline;
 }
--(NSArray<NSToolbarItemIdentifier>*)toolbarAllowedItemIdentifiers:(NSToolbar*)toolbar {return @[@"fit",@"minus",@"actual",@"two",@"four"];}
+-(NSArray<NSToolbarItemIdentifier>*)toolbarAllowedItemIdentifiers:(NSToolbar*)toolbar {return @[@"fit",@"minus",@"actual",@"two",@"four",@"mcpAccess"];}
 -(NSArray<NSToolbarItemIdentifier>*)toolbarDefaultItemIdentifiers:(NSToolbar*)toolbar {return [self toolbarAllowedItemIdentifiers:toolbar];}
 -(NSToolbarItem*)toolbar:(NSToolbar*)toolbar itemForItemIdentifier:(NSToolbarItemIdentifier)ident willBeInsertedIntoToolbar:(BOOL)flag {
     NSToolbarItem *it=[[NSToolbarItem alloc] initWithItemIdentifier:ident];
+    if([ident isEqualToString:@"mcpAccess"]){
+        it.label=_mcpTimer?@"🟢 MCP ON":@"🔴 MCP OFF";it.paletteLabel=@"MCP";
+        it.target=self;it.action=@selector(mcpToggle:);it.visibilityPriority=NSToolbarItemVisibilityPriorityUser;
+        it.toolTip=@"Local access · Planetary Studio MCP · off at startup";
+        it.autovalidates=NO;it.enabled=YES;if(flag)_mcpButton=it;return it;
+    }
     it.label=[ident isEqualToString:@"actual"]?@"100%":([ident isEqualToString:@"four"]?@"4×":([ident isEqualToString:@"two"]?@"2×":@"Fit"));
     if([ident isEqualToString:@"minus"]){it.label=@"−";it.toolTip=@"Zoom out, even below Fit";}
     else if([ident isEqualToString:@"actual"])it.toolTip=@"Actual Pixels: one image pixel per screen pixel";
@@ -802,7 +917,7 @@ static void styleSlatePanel(NSPanel *panel) {
     double z=_image.zoom;BOOL available=_image.image!=nil;
     _zoomValue.stringValue=z<0?@"Zoom: 100%":(z>0?[NSString stringWithFormat:@"Zoom: %.0f%%",z*100]:@"Zoom: Fit");
     _zoomMinus.enabled=available&&z>0;_zoomPlus.enabled=available&&z<8;_zoomFit.enabled=available&&z!=0;
-    _win.title=@"Planetary Studio 19.1";
+    _win.title=@"Planetary Studio 19.6.1";
 }
 -(IBAction)changeZoom:(NSButton*)sender {
     double z=_image.zoom;
@@ -934,13 +1049,16 @@ static void styleSlatePanel(NSPanel *panel) {
     _ortonRadiusValue.stringValue=[NSString stringWithFormat:@"%ld px",(long)_ortonRadius.integerValue];
     [self contrastMove:nil];
 }
+#include "Rotate.inc"
+#include "LastPanel.inc"
+#include "DB.inc"
 -(IBAction)openFinalSharpen:(id)sender {
     if(!_stackResult)return;
     if(!_finalSharpPanel){
         _finalSharpPanel=[[NSPanel alloc] initWithContentRect:NSMakeRect(0,0,290,300)
             styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskUtilityWindow
             backing:NSBackingStoreBuffered defer:NO];
-        _finalSharpPanel.title=@"Final Finish";_finalSharpPanel.releasedWhenClosed=NO;
+        _finalSharpPanel.title=@"Final Touch";_finalSharpPanel.releasedWhenClosed=NO;
         _finalSharpPanel.floatingPanel=YES;_finalSharpPanel.hidesOnDeactivate=YES;_finalSharpPanel.becomesKeyOnlyIfNeeded=YES;
         auto body=_finalSharpPanel.contentView;
         auto label=[&](NSString *name,CGFloat x,CGFloat y,CGFloat w){
@@ -961,8 +1079,11 @@ static void styleSlatePanel(NSPanel *panel) {
         _ortonAmountValue.alignment=_ortonRadiusValue.alignment=NSTextAlignmentRight;
         _finalAmountValue.alignment=_finalMaskingValue.alignment=NSTextAlignmentRight;
         _finalMasking.toolTip=@"Higher values give more weight to visible edges and protect smoother areas.";
-        auto note=label(@"Soft luminous finish. Intensity 0 bypasses it.",16,16,260);
-        note.font=[NSFont systemFontOfSize:11];note.textColor=NSColor.secondaryLabelColor;
+        auto lastButton=[NSButton buttonWithTitle:@"Levels, Tone & Color…" target:self action:@selector(openLast:)];
+        lastButton.frame=NSMakeRect(5,6,151,28);lastButton.title=@"Levels & Color…";[body addSubview:lastButton];
+        auto db=[NSButton buttonWithTitle:@"Dodge & Burn…" target:self action:@selector(openDB:)];
+        db.frame=NSMakeRect(155,6,131,28);[body addSubview:db];
+        _ortonAmount.toolTip=@"Soft luminous finish. Intensity 0 bypasses it.";
         auto visible=(_win.screen?:NSScreen.mainScreen).visibleFrame;
         if(!NSIsEmptyRect(visible))[_finalSharpPanel setFrameTopLeftPoint:NSMakePoint(std::max(NSMinX(visible),NSMaxX(visible)-302),NSMaxY(visible)-45)];
         else [_finalSharpPanel center];
@@ -992,13 +1113,17 @@ static void styleSlatePanel(NSPanel *panel) {
     if(!_stackResult)return;[self cancelColorPreview];_after=!_after;[self showStackResult];
 }
 -(void)resetStack {
+    _image.dbPoint=nil;[_dbPanel orderOut:nil];[self dbClear];_dbLegacyURL=nil;
+    _cUndo=nil;_cNote=nil;_mcpLoading=NO;_mcpIO=nil;_serJob.reset();_serReceipt=nil;_previousSharp.reset();_previousTurn.reset();
+    [self stopWhite];_last=last::neutral;_lastBase.reset();_lastBins={};[_lastPanel orderOut:nil];
+    _stackMode.selectedSegment=0;_forcedScale=NO;
     if(_cloudBase)[self cloudClear];
     if(_stackStop)*_stackStop=true;
     _detailMask={};_editingMask=NO;_image.ellipseMode=NO;
     _maskButton.title=@"Mask…";_maskButton.enabled=_applyMask.enabled=_clearMask.enabled=_maskAngle.enabled=_maskFeather.enabled=NO;
-    _crop={};_flipH.state=_flipV.state=NSControlStateValueOff;_flipH.enabled=_flipV.enabled=NO;_image.cropMode=NO;_cropButton.title=@"Crop…";_cropButton.enabled=_clearCrop.enabled=NO;_applyCrop.hidden=YES;
+    _turnDegrees=0;[self syncTurn];[_turnPanel orderOut:nil];_turnButton.enabled=NO;_crop={};_flipH.state=_flipV.state=NSControlStateValueOff;_flipH.enabled=_flipV.enabled=NO;_image.cropMode=NO;_cropButton.title=@"Crop…";_cropButton.enabled=_clearCrop.enabled=NO;_applyCrop.hidden=YES;
     [self clearProcessingHistory];
-    _stackStop.reset();[_scalePopup selectItemAtIndex:0];_scalePopup.enabled=YES;_stackResult.reset();_globalResult.reset();_localResult.reset();_showingStack=NO;
+    _stackStop.reset();[_scalePopup selectItemAtIndex:0];_scalePopup.enabled=YES;_stackResult.reset();[self forgetRGB08];_globalResult.reset();_localResult.reset();_showingStack=NO;
     [_alignment selectItemAtIndex:0];_pixfrac.integerValue=78;[self alignmentChanged:nil];
     _pipeline.reset();_contrastBasis.reset();_croppedBasis.reset();_pipelineRegion={};_wiener.reset();_radius.enabled=_deconvMix.enabled=NO;_contrastMap={};_waveletMap={};_gaussMap={};_waveChoice.enabled=NO;_temp.enabled=NO;_tint.enabled=NO;_sat.enabled=NO;_vib.enabled=_black.enabled=NO;_contrast.enabled=NO;_fine.enabled=NO;_fineNoise.enabled=NO;_limb.enabled=_medium.enabled=NO;_beforeAfter.enabled=NO;
     _referenceAmount.enabled=NO;
@@ -1047,16 +1172,24 @@ static void styleSlatePanel(NSPanel *panel) {
 }
 -(NSData*)finishedExport:(const planetary::stack::Result&)r reference:(planetary::quality::Frame)ref settings:(planetary::finish::Settings)set format:(NSInteger)format crop:(planetary::stack::Crop)crop flipH:(BOOL)horizontal flipV:(BOOL)vertical {
     using namespace planetary;
+    auto finishLast=[&](last::Image a){last::apply(a,_last);a=turn::apply(stack::oriented(std::move(a),{},horizontal,vertical),_turnDegrees);
+        if(_stackResult.get()==&r&&_dbPaths.count&&!_dbThumbnail){
+            if([self dbSuspended]||horizontal!=bool(_flipH.state)||vertical!=bool(_flipV.state)||stack::cropRegion(r,crop)!=stack::cropRegion(r,_crop))
+                throw std::runtime_error("Dodge & Burn paused. Restore geometry or clear strokes before export.");
+            [self dbApply:a view:1];
+        }
+        return a;};
     const auto region=stack::cropRegion(r,crop);
     if(_pipeline&&_contrastBasis.get()==&r&&_pipelineRegion==region)
-        return [self exportData:stack::oriented([self cloudRender:_pipeline->render(set) preview:NO],{},horizontal,vertical) format:format];
+        return [self exportData:finishLast([self cloudRender:_pipeline->render(set) preview:NO]) format:format];
+    const auto& src=(_rgbAligned&&_stackResult.get()==&r)?*_rgbAligned:r;
     if(region.w()==r.w&&region.h()==r.h){
-        finish::Pipeline pipeline(r,ref);
-        return [self exportData:stack::oriented([self cloudRender:pipeline.render(set) preview:NO],{},horizontal,vertical) format:format];
+        finish::Pipeline pipeline(src,ref);
+        return [self exportData:finishLast([self cloudRender:pipeline.render(set) preview:NO]) format:format];
     }
-    auto work=stack::cropped(r,crop);
+    auto work=stack::cropped(src,crop);
     finish::Pipeline pipeline(work,ref,region.x0,region.y0,r.w,r.h);
-    return [self exportData:stack::oriented([self cloudRender:pipeline.render(set) preview:NO],{},horizontal,vertical) format:format];
+    return [self exportData:finishLast([self cloudRender:pipeline.render(set) preview:NO]) format:format];
 }
 -(NSRect)maskSourceArea {
     if(!_stackResult)return NSZeroRect;
@@ -1080,7 +1213,7 @@ static void styleSlatePanel(NSPanel *panel) {
 -(IBAction)toggleMask:(id)sender {
     if(!_showingStack||!_stackResult||(_image.cropMode&&!_editingMask))return;
     if(_editingMask){[self closeMaskEditor];[self showStackResult];return;}
-    _editingMask=YES;_image.cropMode=YES;_image.ellipseMode=YES;
+    [self stopWhite];_editingMask=YES;_image.cropMode=YES;_image.ellipseMode=YES;
     _maskAngle.doubleValue=_detailMask.active()?_detailMask.angle*[self maskAngleSign]*180./std::acos(-1.):0.;
     [self maskRotate:nil];
     if(_detailMask.active()){
@@ -1108,7 +1241,7 @@ static void styleSlatePanel(NSPanel *panel) {
 }
 -(IBAction)toggleCrop:(id)sender {
     if(!_showingStack||!_stackResult||_editingMask)return;
-    [self cancelColorPreview];_image.cropMode=!_image.cropMode;_image.zoom=0;
+    [self stopWhite];[self cancelColorPreview];_image.cropMode=!_image.cropMode;_image.zoom=0;
     if(_image.cropMode)[_image setCropSelection:planetary::stack::sourceCrop(_crop,_flipH.state==NSControlStateValueOn,_flipV.state==NSControlStateValueOn)];
     [self showStackResult];[self syncZoom];
 }
@@ -1128,17 +1261,19 @@ static void styleSlatePanel(NSPanel *panel) {
     if(_showingStack&&!_image.cropMode)[self showStackResult];
 }
 -(void)showStackResult {
+    if(_dbPaths.count&&_dbOwner.lock()!=_stackResult){[self dbClear];[self clearProcessingHistory];_stackInfo.stringValue=@"New stack · Dodge & Burn strokes cleared";}
     if(!_familyTransfer&&_contrastBasis!=_stackResult&&_cloudBase)[self cloudClear];
     if(!_stackResult)return;
     using planetary::finish::ColorView;
     if(_image.cropMode&&(_image.pickColor||_selectiveMask||_image.brushColor))[self cancelColorPreview];
     const auto colorView=_after&&_image.pickColor?ColorView::Sample:
         _after&&_selectiveMask&&_selections[_selectedColor].ready()?ColorView::MaskOverlay:ColorView::Normal;
-    const auto& full=*_stackResult;
+    const auto& full=_rgbAligned?*_rgbAligned:*_stackResult;
     const auto workCrop=(_image.cropMode&&!_editingMask)?planetary::stack::Crop{}:_crop;
     const auto region=planetary::stack::cropRegion(full,workCrop);
     if(!_familyTransfer&&_cloudBase&&!_image.cropMode&&_cloudRegion!=region)[self cloudClear];
     if(!_pipeline||_contrastBasis!=_stackResult||_pipelineRegion!=region){
+        _lastBase.reset();
         // Rebuild only when the source or accepted crop changes; slider updates reuse the ROI.
         _pipeline.reset();
         _croppedBasis.reset();
@@ -1165,11 +1300,24 @@ static void styleSlatePanel(NSPanel *panel) {
     const float temp=_after?_temp.integerValue/100.f:0,tint=_after?_tint.integerValue/100.f:0,sat=_after?_sat.integerValue/100.f:0,vib=_after?_vib.integerValue/100.f:0;
     auto set=_after?[self finishSettings]:planetary::finish::Settings{};
     try {
-        auto after=_pipeline->render(set,colorView);
-        if(!_familyTransfer&&_after&&colorView==ColorView::Normal&&!_image.cropMode&&_cloudBase)after=[self cloudRender:std::move(after) preview:YES];
+        const bool normal=!_familyTransfer&&_after&&colorView==ColorView::Normal&&!_image.cropMode;
+        const bool reuse=normal&&_lastOnly&&_lastBase&&_lastBase->w==r.w&&_lastBase->h==r.h;
+        if(!reuse){_lastBase.reset();++last::passes;}
+        auto after=(!_after&&_rgbAligned)?planetary::stack::cropped(*_stackResult,workCrop):(reuse?*_lastBase:_pipeline->render(set,colorView));
+        if(normal){
+            if(!reuse){
+                if(_cloudBase)after=[self cloudRender:std::move(after) preview:YES];
+                if(_lastPanel||_turnPanel||_dbPanel)_lastBase=after;
+            }
+            last::apply(after,_last);
+            if(_lastPanel){_lastBins=last::histogram(after);[self syncLast];}
+        }
         if(_flipH.state==NSControlStateValueOn||_flipV.state==NSControlStateValueOn)
             after=planetary::stack::oriented(std::move(after),{},
                 _flipH.state==NSControlStateValueOn,_flipV.state==NSControlStateValueOn);
+        if(colorView==ColorView::Sample)_samplePixels=after;else _samplePixels.reset();
+        after=turn::apply(std::move(after),_turnDegrees);
+        if(normal && (_dbPaths.count||_dbPath||_dbView==2))[self dbApply:after view:_dbView];
         pw=after.w;ph=after.h;
         NSMutableData *bytes=[NSMutableData dataWithLength:size_t(pw)*ph*8];
         if(!bytes)throw std::runtime_error("Cannot allocate the 16-bit preview.");
@@ -1185,14 +1333,14 @@ static void styleSlatePanel(NSPanel *panel) {
         if(provider)CGDataProviderRelease(provider);
         if(space)CGColorSpaceRelease(space);
         if(!preview)throw std::runtime_error("macOS could not create the 16-bit preview.");
-        if(colorView==ColorView::Sample)_samplePixels=std::move(after);else _samplePixels.reset();
+        _image.turnSource=NSMakeSize(r.w,r.h);_image.turnRadians=_turnDegrees*M_PI/180;
     } catch (const std::exception& e) {
         _stackInfo.stringValue=[NSString stringWithFormat:@"Finishing failed: %s",e.what()];
         return;
     }
     NSImage *img=[[NSImage alloc] initWithCGImage:preview size:NSMakeSize(pw/r.scale,ph/r.scale)];
-    [_image setImage:img sourcePixels:preview];CGImageRelease(preview);_showingStack=YES;_toggleStack.title=@"Show Frame";
-    _viewLabel.stringValue=(amount>0||fine>0||medium>0||temp!=0||tint!=0||sat!=0||vib!=0||radius>0||showAI||(_after&&((set.colorReference&&set.colorReferencePercent>0)||set.fineNoise>0||set.mediumNoise>0||set.blackPoint>0||set.denoiseAmount>0||set.mixer.active()||set.selectiveActive()||set.finishAmount>0||set.claheActive()||set.ortonAmount>0||[self curvesActive])))?[NSString stringWithFormat:@"AFTER · %@ · %@ stack · %zu frames",showAI?@"AI → Finish":radius>0?@"Wiener → Finish":@"Finish",r.local?@"local":@"global",r.count]:[NSString stringWithFormat:@"BEFORE · %@ stack · %zu frames",r.local?@"local":@"global",r.count];
+    [_image setImage:img sourcePixels:preview];++_mcpRender;CGImageRelease(preview);_showingStack=YES;_toggleStack.title=@"Show Frame";
+    _viewLabel.stringValue=((_after&&_last!=last::neutral)||amount>0||fine>0||medium>0||temp!=0||tint!=0||sat!=0||vib!=0||radius>0||showAI||(_after&&((set.colorReference&&set.colorReferencePercent>0)||set.fineNoise>0||set.mediumNoise>0||set.blackPoint>0||set.denoiseAmount>0||set.mixer.active()||set.selectiveActive()||set.finishAmount>0||set.claheActive()||set.ortonAmount>0||[self curvesActive])))?[NSString stringWithFormat:@"AFTER · %@ · %@ stack · %zu frames",showAI?@"AI → Finish":radius>0?@"Wiener → Finish":@"Finish",r.local?@"local":@"global",r.count]:[NSString stringWithFormat:@"BEFORE · %@ stack · %zu frames",r.local?@"local":@"global",r.count];
     _contrastValue.stringValue=[NSString stringWithFormat:@"%ld%%",long(_contrast.integerValue)];
     _waveChoice.enabled=YES;_waveChoice.title=_gaussian?@"Show Spline":@"Show Gaussian";
     _fineValue.stringValue=[NSString stringWithFormat:@"%ld%%",long(_fine.integerValue)];
@@ -1219,10 +1367,10 @@ static void styleSlatePanel(NSPanel *panel) {
     _bandsButton.enabled=YES;
     _bandsButton.title=(_fine.integerValue||_medium.integerValue||_contrast.integerValue||_fineNoise.integerValue||_mediumNoise.integerValue||[self finishSettings].claheActive())?@"Detail Bands •":@"Detail Bands…";
     _mixerButton.enabled=_selectiveButton.enabled=_curvesButton.enabled=_finalSharpButton.enabled=YES;
-    _finalSharpButton.title=(_finalAmount.integerValue>0||_ortonAmount.integerValue>0)?@"Final Finish •":@"Final Finish…";[self refreshColorMixer];
+    _finalSharpButton.title=(_finalAmount.integerValue>0||_ortonAmount.integerValue>0)?@"Final Touch •":@"Final Touch…";[self refreshColorMixer];
     _curvesButton.title=[self curvesActive]?@"Curves •":@"Curves";
     [self refreshSelectiveColor];
-    _beforeAfter.enabled=(_cloudOn.state)||(_referenceLook&&_referenceAmount.integerValue>0)||(useAI&&[self finishSettings].aiDeconvolution>0)||[self finishSettings].denoiseAmount>0||colorView!=ColorView::Normal||std::any_of(_selections.begin(),_selections.end(),[](const auto& c){return c.active();})||_finalAmount.integerValue>0||[self finishSettings].claheActive()||_ortonAmount.integerValue>0||[self curvesActive]||_mixer.active()||((_deconvMix.integerValue>0?_radius.integerValue:0)+_contrast.integerValue+_fine.integerValue+_medium.integerValue+_fineNoise.integerValue+_mediumNoise.integerValue+std::abs(_temp.integerValue)+std::abs(_tint.integerValue)+std::abs(_sat.integerValue)+_vib.integerValue)>0||_black.doubleValue>0;
+    [self syncRGB08];_beforeAfter.enabled=_dbPaths.count||bool(_rgbAligned)||(_last!=last::neutral)||(_cloudOn.state)||(_referenceLook&&_referenceAmount.integerValue>0)||(useAI&&[self finishSettings].aiDeconvolution>0)||[self finishSettings].denoiseAmount>0||colorView!=ColorView::Normal||std::any_of(_selections.begin(),_selections.end(),[](const auto& c){return c.active();})||_finalAmount.integerValue>0||[self finishSettings].claheActive()||_ortonAmount.integerValue>0||[self curvesActive]||_mixer.active()||((_deconvMix.integerValue>0?_radius.integerValue:0)+_contrast.integerValue+_fine.integerValue+_medium.integerValue+_fineNoise.integerValue+_mediumNoise.integerValue+std::abs(_temp.integerValue)+std::abs(_tint.integerValue)+std::abs(_sat.integerValue)+_vib.integerValue)>0||_black.doubleValue>0;
     _beforeAfter.title=_after?@"Show Before":@"Show After";
     if(_presetPanel)[self choosePreset:nil];
     _resetAll.enabled=YES;
@@ -1234,7 +1382,7 @@ static void styleSlatePanel(NSPanel *panel) {
     _maskFeather.enabled=_limb.enabled=_detailMask.active()&&!_editingMask;
     _maskFeatherValue.stringValue=[NSString stringWithFormat:@"%ld%%",long(_maskFeather.integerValue)];
     _cropButton.enabled=!_editingMask;_clearCrop.enabled=_crop.active&&!_editingMask;
-    _flipH.enabled=_flipV.enabled=!_image.cropMode;
+    _turnButton.enabled=_flipH.enabled=_flipV.enabled=!_image.cropMode;
     _cropButton.title=editingCrop?@"Cancel Crop":@"Crop…";
     _applyCrop.hidden=!editingCrop;_applyCrop.enabled=editingCrop&&[_image cropSelection].active;
     if(_stillMode)_viewLabel.stringValue=[NSString stringWithFormat:@"%@ · Image · %d × %d",_after&&_beforeAfter.enabled?@"AFTER":@"ORIGINAL",pw,ph];
@@ -1244,6 +1392,10 @@ static void styleSlatePanel(NSPanel *panel) {
     if(r.scale!=1.f)_viewLabel.stringValue=[_viewLabel.stringValue stringByAppendingFormat:@" · Drizzle %g× · Pixfrac %.2f",r.scale,r.pixfrac];
     if(colorView==ColorView::Sample)_viewLabel.stringValue=@"PICK COLOR · Click the stack preview";
     else if(colorView==ColorView::MaskOverlay)_viewLabel.stringValue=@"COLOR MASK · Red = selected";
+    if([self dbSuspended])_viewLabel.stringValue=@"Dodge & Burn suspended · restore geometry · orient before painting";
+    else if(_after&&!_image.cropMode&&colorView==ColorView::Normal&&(_dbPaths.count||_image.dbPoint))
+        _viewLabel.stringValue=_dbView==2?@"DODGE & BURN · MASK":_dbView==0?@"BEFORE DODGE & BURN":[NSString stringWithFormat:@"DODGE & BURN · Mix %.1f%%",[_dbConfig[@"mix"] doubleValue]];
+    [self dbSync];
     _viewLabel.textColor=NSColor.systemTealColor;
     [self recordProcessingHistory];
 }
@@ -1299,6 +1451,7 @@ static void styleSlatePanel(NSPanel *panel) {
     [panel beginSheetModalForWindow:_win completionHandler:^(NSModalResponse response){
         self->_exportPanel=nil;
         if(response!=NSModalResponseOK)return;
+        if([panel.URL.URLByResolvingSymlinksInPath.path isEqual:self->_url.URLByResolvingSymlinksInPath.path]||[panel.URL.URLByResolvingSymlinksInPath.path isEqual:self->_projectSource.stringByResolvingSymlinksInPath]){self->_stackInfo.stringValue=@"Choose a new file to protect the original.";return;}
         try{
             const auto code=format.selectedItem.tag;
             NSData *bytes=finished?[self finishedExport:*result reference:reference settings:set format:code crop:crop flipH:horizontal flipV:vertical]:[self exportData:*result format:code];
@@ -1310,7 +1463,8 @@ static void styleSlatePanel(NSPanel *panel) {
     }];
 }
 -(void)selectStackVariant:(std::shared_ptr<planetary::stack::Result>)r {
-    if(_stackResult!=r)[self clearProcessingHistory];
+    if(_stackResult!=r){[self forgetRGB08];[self clearProcessingHistory];}
+    if(_legacyOwner.lock()!=r){_previousSharp.reset();_previousTurn.reset();_legacyOwner=r;}
     _stackResult=r;_stackReference=_nativeStackReference;
     const auto s=r->scale;
     _stackReference.cx=(_stackReference.cx+.5)*s-.5;
@@ -1335,17 +1489,45 @@ static void styleSlatePanel(NSPanel *panel) {
     _surfaceMode=surface;
     if(!_reader||_stillMode)return;
     if(_cancel)*_cancel=true;
-    _cancel.reset();_busy=false;_rank.reset();_rankByIndex.clear();
+    _cancel.reset();_busy=false;_rank.reset();_damage.reset();_badInfo.stringValue=@"";_rankByIndex.clear();
     [_curve setRank:nullptr];_curve.toolTip=nil;
     [self resetAuto];[self resetStack];[self syncSelection];
     [self showIndex:_index];[self analyze:nil];
 }
+-(void)applyStackStart {
+    NSInteger mode=_stackMode.selectedSegment;
+    if(mode<1)return;
+    NSInteger subject=mode-1;
+    if(_displayedSubject!=subject)_otherAIAmount=_aiDeconv.doubleValue;
+    _displayedSubject=subject;_aiSubject.selectedSegment=subject;
+    _deconvMethod.selectedSegment=1;_aiDeconv.integerValue=subject?1280:1920;
+    _after=true;
+}
+-(IBAction)changeStackMode:(id)sender {
+    if(_stackMode.selectedSegment==0){
+        if(_forcedScale){[_scalePopup selectItemAtIndex:_manualScale];[_alignment selectItemAtIndex:_manualAlignment];}
+        _forcedScale=NO;[self alignmentChanged:nil];
+        _stackInfo.stringValue=@"Manual · current edits retained";return;
+    }
+    if(!_forcedScale){
+        _manualScale=_scalePopup.indexOfSelectedItem;_manualAlignment=_alignment.indexOfSelectedItem;
+        _forcedScale=YES;
+    }
+    [self alignmentChanged:nil];
+    if(_stackResult&&_stackResult->scale==2.f&&_stackResult->count==_kept&&
+        std::abs(_stackResult->pixfrac-_pixfrac.integerValue/100.f)<.0001f){
+        [self applyStackStart];[self contrastMove:sender];
+        _stackInfo.stringValue=@"2× stack reused · AI editable in Detail";
+    }else _stackInfo.stringValue=@"Global 2× · click Calculate Stack";
+}
 -(IBAction)alignmentChanged:(id)sender {
+    _stackMode.enabled=!_surfaceMode&&!_stillMode&&!_stackStop&&bool(_reader);
+    if(_forcedScale){[_alignment selectItemAtIndex:0];[_scalePopup selectItemAtIndex:2];}
     if(_surfaceMode){[_alignment selectItemAtIndex:0];[_scalePopup selectItemAtIndex:0];}
     bool local=_alignment.indexOfSelectedItem==1;
     if(local)[_scalePopup selectItemAtIndex:0];
-    _alignment.enabled=!_surfaceMode&&!_stackStop;
-    _scalePopup.enabled=!local&&!_surfaceMode&&!_stackStop;[self scaleChanged:nil];
+    _alignment.enabled=!_forcedScale&&!_surfaceMode&&!_stackStop;
+    _scalePopup.enabled=!_forcedScale&&!local&&!_surfaceMode&&!_stackStop;[self scaleChanged:nil];
     _alignment.toolTip=_surfaceMode?@"Lunar Surface uses global structural registration at native scale.":@"Global centers the whole disk. Local also adjusts zones and uses native scale.";
     if(sender)_stackInfo.stringValue=local?@"Local alignment uses 1×. Click Calculate Stack.":@"Global alignment selected. Click Calculate Stack.";
 }
@@ -1354,6 +1536,12 @@ static void styleSlatePanel(NSPanel *panel) {
     if(!_url||!_rank||!_kept)return;
     const bool surface=_surfaceMode;
     const bool local=!surface&&_alignment.indexOfSelectedItem==1;
+    if(_forcedScale){
+        const auto &m=_reader->metadata();
+        if(surface||local||_scalePopup.indexOfSelectedItem!=2||size_t(m.width)*m.height>planetary::finish::deblurMaxPixels/4){
+            _stackInfo.stringValue=@"Auto needs Global 2× and ≤2 MP input. Use Manual.";return;
+        }
+    }
     const auto selected=_scalePopup.indexOfSelectedItem;
     const float scale=(local||surface)?1.f:(selected==1?1.5f:(selected==2?2.f:1.f));
     const float pixfrac=_pixfrac.integerValue/100.f;
@@ -1361,7 +1549,7 @@ static void styleSlatePanel(NSPanel *panel) {
     const bool firstStack=!_stackResult;
     auto sourceReader=_reader;
     auto rank=_rank;const size_t count=_kept;NSURL *url=_url;auto movieSource=_reader->source();
-    _alignment.enabled=NO;_scalePopup.enabled=NO;_pixfrac.enabled=NO;_targetMode.enabled=NO;
+    _stackMode.enabled=NO;_alignment.enabled=NO;_scalePopup.enabled=NO;_pixfrac.enabled=NO;_targetMode.enabled=NO;
     _stackStop=std::make_shared<std::atomic_bool>(false);
     auto token=_stackStop;_stackStart=CFAbsoluteTimeGetCurrent();
     _stackButton.title=@"Cancel Stack";
@@ -1399,7 +1587,8 @@ static void styleSlatePanel(NSPanel *panel) {
             if(local)self->_localResult=result;
             else {self->_globalResult=result;self->_localResult.reset();}
             self->_detailMask={};[self closeMaskEditor];
-            self->_stackResult=result;self->_toggleStack.enabled=YES;self->_saveStack.enabled=YES;self->_saveFinished.enabled=YES;
+            auto previousRGB=self->_rgbAligned;auto previousShift=self->_rgbOffset;NSString* previousReason=self->_rgbReason;
+            [self forgetRGB08];self->_stackResult=result;self->_toggleStack.enabled=YES;self->_saveStack.enabled=YES;self->_saveFinished.enabled=YES;
             if(initialFinish&&!local){initialFinish=false;self->_contrast.integerValue=0;self->_fine.integerValue=detailLaunch?60:35;self->_medium.integerValue=0;self->_after=true;}
             self->_stackInfo.stringValue=surface?[NSString stringWithFormat:@"Lunar stack · %zu/%zu frames · %.2f s",result->count,count,CFAbsoluteTimeGetCurrent()-self->_stackStart]:
                 [NSString stringWithFormat:@"%@ · %.2f s",local?@"Local stack":@"Global stack",CFAbsoluteTimeGetCurrent()-self->_stackStart];
@@ -1410,6 +1599,7 @@ static void styleSlatePanel(NSPanel *panel) {
                 self->_after=true;
             }
             if(wienerTrial&&!local&&self->_radius.integerValue==0){self->_radius.integerValue=70;self->_after=true;}
+            if(!carry)[self applyStackStart];
             [self selectStackVariant:result];
             if(carry){
                 auto oldMasks=self->_cloudData;
@@ -1417,6 +1607,7 @@ static void styleSlatePanel(NSPanel *panel) {
                 if(!exact&&self->_cloudData==oldMasks){
                     self->_globalResult=oldGlobal;self->_localResult=oldLocal;
                     self->_nativeStackReference=oldRef;self->_detailMask=oldDetail;
+                    [self forgetRGB08];self->_rgbAligned=previousRGB;self->_rgbOffset=previousShift;self->_rgbReason=previousReason;
                     self->_stackResult=old;self->_after=wasAfter;
                     [self selectStackVariant:old];self->_familyTransfer=false;
                     [self showStackResult];
@@ -1425,8 +1616,14 @@ static void styleSlatePanel(NSPanel *panel) {
                     if(projectVideoSmoke)exit(4);
                     return;
                 }
-                self->_familyTransfer=false;self->_after=wasAfter;
+                self->_familyTransfer=false;self->_after=wasAfter;[self applyStackStart];
                 [self showStackResult];
+            }
+            if(self->_serJob==token&&self->_showingStack&&self->_stackResult==result&&result->count){
+                bool raw=![self mcpEdited]&&[self->_image previewMatches:*result];
+                self->_serOutput=result;
+                self->_serReceipt=[NSString stringWithFormat:@"DONE %zu stacked / %zu selected / %zu valid · %.3f%% · %@ %@ %.1fx %dx%d RGB16 · %@ · %.2fs · %@",size_t(result->count),count,rank->size(),100.*count/rank->size(),surface?@"Surface":@"Planet",local?@"Local":@"Global",scale,result->w,result->h,raw?@"raw preview verified":@"preview not verified as raw",CFAbsoluteTimeGetCurrent()-self->_stackStart,[NSUUID.UUID.UUIDString substringToIndex:8]];
+                if(!surface)self->_serReceipt=[self->_serReceipt stringByAppendingString:[self serStats]];
             }
             if(claheTrial&&!local){claheTrial=false;[self openDetailBands:nil];}
             if(ortonTrial&&!local){ortonTrial=false;[self openFinalSharpen:nil];}
@@ -2542,6 +2739,7 @@ static void styleSlatePanel(NSPanel *panel) {
     if(!_rank || _busy)return;
     int pos=_rankByIndex.at(size_t(_index));
     [_curve selectRank:pos];
+    if(pos<0&&_damage&&_index<_damage->flags.size()&&_damage->flags[_index]){_qualityInfo.stringValue=_damage->flags[_index]==1?@"Excluded: decode failed":@"Excluded: abrupt stripe";return;}
     if(pos<0){_qualityInfo.stringValue=_surfaceMode?@"Excluded: insufficient surface detail.":@"Excluded: disk clipped or not detected.";return;}
     NSString *flag=size_t(pos)<_kept?@"included":@"excluded";
     _qualityInfo.stringValue=[NSString stringWithFormat:@"Rank %d of %zu  ·  Frame %ld  ·  %@",pos+1,_rank->size(),long(_index+1),flag];
@@ -2632,15 +2830,17 @@ static void styleSlatePanel(NSPanel *panel) {
     _cancel=std::make_shared<std::atomic_bool>(false);
     auto token=_cancel; NSURL *url=_url;auto movieSource=_reader->source();
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0), ^{
-        auto rank=std::make_shared<Rank>(); unsigned clipped=0,missing=0;
+        auto damageLog=std::make_shared<damage::Report>();auto rank=std::make_shared<Rank>(); unsigned clipped=0,missing=0;
         NSString *error=nil;
         try {
             FrameReader reader(url,movieSource);
             planetary::quality::Analyzer q(reader.metadata(),surface);
             std::vector<uint8_t> buf(reader.metadata().frame_bytes);
-            const unsigned total=reader.metadata().frame_count;rank->reserve(total);
+            const unsigned total=reader.metadata().frame_count;rank->reserve(total);damageLog->flags.resize(total);
             for(unsigned i=0;i<total && !*token;i++){
-                reader.read_frame(i,buf);auto f=q(i,buf);
+                try{reader.read_frame(i,buf);}catch(const std::runtime_error&){damageLog->flags[i]=1;damageLog->decode++;continue;}
+                if(damage::broken(reader.metadata(),buf)){damageLog->flags[i]=2;damageLog->stripes++;continue;}
+                auto f=q(i,buf);
                 if(f.flag==planetary::quality::Flag::valid)rank->push_back(f);
                 else if(f.flag==planetary::quality::Flag::clipped)clipped++;
                 else missing++;
@@ -2654,6 +2854,7 @@ static void styleSlatePanel(NSPanel *panel) {
         dispatch_async(dispatch_get_main_queue(),^{
             if(self->_cancel==token){
                 if(smoke && error){fprintf(stderr,"%s\n",error.UTF8String);exit(1);}
+                if(!error){self->_damage=damageLog;self->_badInfo.stringValue=[NSString stringWithFormat:@"Skipped · %u decode · %u stripes",damageLog->decode,damageLog->stripes];}
                 [self finishRank:rank clipped:clipped missing:missing error:error];
             }
         });
@@ -2665,8 +2866,8 @@ static void styleSlatePanel(NSPanel *panel) {
     i=std::clamp<NSInteger>(i,0,NSInteger(m.frame_count)-1);
     try {
         _reader->read_frame(uint32_t(i),_raw);
-        [self cancelColorPreview];_image.image=preview(m,_raw);_showingStack=NO;[self closeMaskEditor];
-        _maskButton.enabled=_applyMask.enabled=_clearMask.enabled=_maskAngle.enabled=_maskFeather.enabled=_limb.enabled=NO;_cropButton.enabled=_clearCrop.enabled=_flipH.enabled=_flipV.enabled=NO;_applyCrop.hidden=YES;_toggleStack.title=@"Show Stack";
+        [self cancelColorPreview];_image.image=preview(m,_raw);_showingStack=NO;[self syncRGB08];[self closeMaskEditor];
+        _maskButton.enabled=_applyMask.enabled=_clearMask.enabled=_maskAngle.enabled=_maskFeather.enabled=_limb.enabled=NO;_turnButton.enabled=_cropButton.enabled=_clearCrop.enabled=_flipH.enabled=_flipV.enabled=NO;_applyCrop.hidden=YES;_toggleStack.title=@"Show Stack";
         _viewLabel.stringValue=[NSString stringWithFormat:@"Single frame %ld of %u",long(i+1),m.frame_count];
         _viewLabel.textColor=NSColor.labelColor;
         _index=i;
@@ -2683,14 +2884,15 @@ static void styleSlatePanel(NSPanel *panel) {
         const auto m=candidate->metadata();
         _stillMode=NO;_alignment.enabled=YES;_targetMode.enabled=YES;
         if(lunarSurfaceTrial){lunarSurfaceTrial=false;_surfaceMode=true;_targetMode.selectedSegment=1;}
-        if(_cancel)*_cancel=true;_cancel.reset();_rank.reset();_rankByIndex.clear();_busy=false;
+        if(_cancel)*_cancel=true;_cancel.reset();_rank.reset();_damage.reset();_badInfo.stringValue=@"";_rankByIndex.clear();_busy=false;
         _projectURL=nil;_projectSource=nil;_projectVideoState=nil;_url=url;_useExact=false;_keep.integerValue=20;
         [_curve setRank:nullptr];_curve.toolTip=nil;[self syncSelection];[self resetAuto];[self resetStack];
         _image.zoom=0;
         _viewLabel.stringValue=[NSString stringWithFormat:@"Single frame 1 of %u",m.frame_count];
         _viewLabel.textColor=NSColor.labelColor;
-        _image.image=first;[self syncZoom]; _reader=candidate; _raw=std::move(*pixels); _index=0;
-        _bayerPopup.hidden=!candidate->canSetBayer();_bayerPopup.enabled=candidate->canSetBayer();
+        _image.image=first;[self syncZoom]; _reader=candidate;_stackMode.enabled=!_surfaceMode; _raw=std::move(*pixels); _index=0;
+        [self describeBayer];_bayerPopup.hidden=!candidate->canSetBayer();
+    if(objc_getAssociatedObject(url,&safe09::tag))_mcpIO=[NSString stringWithFormat:@"OPENED request %lu",(unsigned long)_openRequest];_bayerPopup.enabled=candidate->canSetBayer();
         auto mode=candidate->source().bayer;
         [_bayerPopup selectItemAtIndex:!mode?0:*mode==Color::mono?1:NSInteger(*mode)-6];
         _slider.maxValue=m.frame_count; _slider.integerValue=1; _slider.enabled=m.frame_count>1;
@@ -2704,7 +2906,7 @@ static void styleSlatePanel(NSPanel *panel) {
 }
 -(void)installStill:(NSURL*)url image:(std::shared_ptr<planetary::stack::Result>)pixels {
     if(_cancel)*_cancel=true;
-    _cancel.reset();_reader.reset();_rank.reset();_rankByIndex.clear();_raw.clear();_busy=false;
+    _cancel.reset();_reader.reset();_rank.reset();_damage.reset();_badInfo.stringValue=@"";_rankByIndex.clear();_raw.clear();_busy=false;
     _projectURL=nil;_projectSource=nil;_projectVideoState=nil;_url=url;_useExact=false;_after=true;_stillMode=YES;
     [_curve setRank:nullptr];_curve.toolTip=nil;[self syncSelection];[self resetAuto];[self resetStack];
     _referenceLook.reset();_referenceIndex=0;[_referencePopup selectItemAtIndex:0];_referenceAmount.integerValue=100;
@@ -2720,6 +2922,7 @@ static void styleSlatePanel(NSPanel *panel) {
     _info.stringValue=[NSString stringWithFormat:@"%@   ·   %d × %d",url.lastPathComponent,pixels->w,pixels->h];
     _nativeStackReference=diskForStill(*pixels);_image.zoom=0;
     [self selectStackVariant:pixels];_saveFinished.enabled=YES;
+    if(objc_getAssociatedObject(url,&safe09::tag))_mcpIO=[NSString stringWithFormat:@"OPENED request %lu",(unsigned long)_openRequest];
     [self syncZoom];[_win makeFirstResponder:_image];
     if(portablePresetSmoke){
         [self presetStoreURL];portablePresetSmoke=false;
@@ -3115,9 +3318,33 @@ static void styleSlatePanel(NSPanel *panel) {
       [self cloudPrepare];[self cloudAnalyze:nil];
       if(!_cloudData){fprintf(stderr,"Analysis failed\n");exit(2);}
       auto original=_pipeline->render([self finishSettings]);
+      _cloudOn.state=1;
+      auto base=[self baseline191:original preview:NO];
+      bool limbOK=_familyLimb.enabled&&[self cloudRender:original preview:YES].pixels==base.pixels;
+      _familyLimb.doubleValue=100;[_familyLimb sendAction:_familyLimb.action to:_familyLimb.target];
+      auto full=[self cloudRender:original preview:YES];
+      if(const char* prefix=getenv("LIMB_CAPTURE")){
+       for(auto pair:{std::make_pair(".base",&base),std::make_pair(".max",&full)}){
+        auto &pix=pair.second->pixels;
+        [[NSData dataWithBytes:pix.data() length:pix.size()*2] writeToFile:[NSString stringWithFormat:@"%s%s",prefix,pair.first] atomically:YES];
+       }
+      }
+      _familyLimb.doubleValue=50;
+      auto half=[self cloudRender:original preview:NO];
+      size_t count=0;int delta=0;
+      for(size_t j=0;j<full.pixels.size();j++){
+       int diff=int(full.pixels[j])-base.pixels[j];count+=diff!=0;delta=std::max(delta,diff);
+       limbOK&=diff>=0&&abs(int(half.pixels[j])*2-full.pixels[j]-base.pixels[j])<=1;
+      }
+      [self cloudResetAll:nil];
+      limbOK&=count>0&&_familyLimb.doubleValue==0&&[self cloudRender:original preview:YES].pixels==base.pixels;
       auto data=_cloudData;
       for(NSView *v in _cloudRows.subviews)if([v isKindOfClass:NSSlider.class]&&v.tag==0){[(NSSlider*)v setDoubleValue:32];[self cloudChange:(NSControl*)v];}
       _soft.doubleValue=62;_cloudAmount.doubleValue=77;
+      limbOK&=[self baseline191:original preview:NO].pixels==[self cloudRender:original preview:YES].pixels;
+      printf("Limb neutral + 0/50/100 + reset + baseline %d, changed channels %zu, max delta %d\n",limbOK,count,delta);
+      if(!limbOK)exit(5);
+      _familyLimb.doubleValue=67;
       auto finish=[self cloudRender:original preview:YES];
       auto exportBytes=[self finishedExport:*_stackResult reference:_stackReference settings:[self finishSettings] format:0 crop:_crop];
       NSString *stem=[NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
@@ -3125,7 +3352,7 @@ static void styleSlatePanel(NSPanel *panel) {
       NSString *tiff=[stem stringByAppendingString:@".tiff"];
       bool ok=finish.pixels!=original.pixels&&exportBytes.length>0&&[exportBytes writeToFile:tiff atomically:YES]&&[self writeProject:project];
       [self cloudClear];
-      ok=ok&&[self readProject:project]&&[_cloudData isEqualToData:data]&&_cloudHue[0]==32&&_soft.doubleValue==62&&_cloudAmount.doubleValue==77&&_cloudOn.state;
+      ok=ok&&[self readProject:project]&&[_cloudData isEqualToData:data]&&_familyLimb.doubleValue==67&&_cloudHue[0]==32&&_soft.doubleValue==62&&_cloudAmount.doubleValue==77&&_cloudOn.state;
       if(ok)ok=finish.pixels==[self cloudRender:_pipeline->render([self finishSettings]) preview:YES].pixels&&[exportBytes isEqualToData:[self finishedExport:*_stackResult reference:_stackReference settings:[self finishSettings] format:0 crop:_crop]];
       printf("Analyze + Families + project + TIFF %s (%lu bytes)\n",ok?"OK":"FAIL",(unsigned long)exportBytes.length);
       [NSFileManager.defaultManager removeItemAtURL:project error:nil];[NSFileManager.defaultManager removeItemAtPath:tiff error:nil];exit(ok?0:3);
@@ -3151,7 +3378,7 @@ static void styleSlatePanel(NSPanel *panel) {
     }
 }
 -(BOOL)loadStill:(NSURL*)url {
-    const auto request=++_openRequest;
+    _mcpLoading=YES;_mcpIO=nil;const auto request=++_openRequest;
     auto work=^BOOL{
         @autoreleasepool{
             try{
@@ -3163,15 +3390,23 @@ static void styleSlatePanel(NSPanel *panel) {
                     if(m.frame_count!=1)throw std::runtime_error("This SER has multiple frames. Use Open Video.");
                     if(uint64_t(m.width)*m.height>32000000)throw std::runtime_error("SER frame exceeds 32 megapixels.");
                     std::vector<uint8_t> raw(m.frame_bytes);reader.read_frame(0,raw);data=decodeStillSER(m,raw);
-                }else if([@[@"fit",@"fits",@"fts"] containsObject:ext])data=decodeStillFITS(url.fileSystemRepresentation);
-                else data=decodeStillImage(url);
+                }else if([@[@"fit",@"fits",@"fts"] containsObject:ext])data=decodeStillFITS(safe09::Read(url).name());
+                else {
+                  safe09::Read input(url);
+                  if(input.file.n<0)data=decodeStillImage(url);
+                  else {
+                    NSFileHandle *h=[[NSFileHandle alloc]initWithFileDescriptor:input.file.n closeOnDealloc:NO];
+                    NSData *bytes=[h readDataToEndOfFileAndReturnError:nil];if(!bytes.length)throw std::runtime_error("No readable image data");
+                    data=decodeStillImage(url,bytes);
+                  }
+                }
                 auto pixels=std::make_shared<planetary::stack::Result>(std::move(data));
                 auto done=^{if(self->_openRequest==request)[self installStill:url image:pixels];};
                 if(NSThread.isMainThread)done();else dispatch_async(dispatch_get_main_queue(),done);
                 return YES;
             }catch(const std::exception& e){
                 NSString *error=[NSString stringWithFormat:@"Could not open image: %@",[NSString stringWithUTF8String:e.what()]?:@"Unknown error"];
-                auto fail=^{if(self->_openRequest==request){self->_info.stringValue=error;if(stillSmoke){fprintf(stderr,"%s\n",error.UTF8String);exit(1);}}};
+                auto fail=^{if(self->_openRequest==request){self->_mcpLoading=NO;self->_mcpIO=@"Import failed";self->_info.stringValue=error;if(stillSmoke){fprintf(stderr,"%s\n",error.UTF8String);exit(1);}}};
                 if(NSThread.isMainThread)fail();else dispatch_async(dispatch_get_main_queue(),fail);
                 return NO;
             }
@@ -3202,6 +3437,11 @@ static void styleSlatePanel(NSPanel *panel) {
     }];
 }
 -(BOOL)load:(NSURL*)url {return [self load:url override:std::nullopt];}
+-(void)describeBayer {
+    BOOL avi=_reader&&_reader->source().avi!=nullptr;
+    [_bayerPopup itemAtIndex:0].title=avi?@"Auto: Mono":@"Bayer: Auto";
+    _bayerPopup.toolTip=avi?@"Auto keeps grayscale. Choose the camera pattern at the top left to debayer before preview, ranking and stacking. Changing it clears the stack.":@"Override the SER header. Changing the pattern recalculates analysis and clears the current stack.";
+}
 -(IBAction)changeBayer:(id)sender {
     if(!_reader||!_reader->canSetBayer()||!_url)return;
     const auto i=_bayerPopup.indexOfSelectedItem;
@@ -3215,7 +3455,7 @@ static void styleSlatePanel(NSPanel *panel) {
         _info.stringValue=@"Choose a SER, MOV, MP4 or AVI video.";
         return NO;
     }
-    const auto request=++_openRequest;
+    _mcpLoading=YES;_mcpIO=nil;const auto request=++_openRequest;
     auto prepare=^BOOL{
         try {
             auto candidate=std::make_shared<FrameReader>(url,MediaSource{nullptr,nullptr,mode});
@@ -3224,7 +3464,7 @@ static void styleSlatePanel(NSPanel *panel) {
             throw std::runtime_error("This mosaic format is not supported in preview.");
         if(uint64_t(m.width)*m.height>32000000u)
             throw std::runtime_error("Frame too large for this prototype.");
-        std::vector<uint8_t> raw(size_t(m.frame_bytes));candidate->read_frame(0,raw);
+        std::vector<uint8_t> raw(size_t(m.frame_bytes));unsigned firstOK=0;for(;;){try{candidate->read_frame(firstOK,raw);break;}catch(const std::runtime_error&){if(++firstOK>=m.frame_count)throw;}}
         if(m.frame_count==1&&[ext isEqualToString:@"ser"]&&!mode&&!bayerOverrideSmoke){
             auto pixels=std::make_shared<planetary::stack::Result>(decodeStillSER(m,raw));
             auto install=^{if(self->_openRequest==request)[self installStill:url image:pixels];};
@@ -3234,13 +3474,13 @@ static void styleSlatePanel(NSPanel *panel) {
         NSImage *first=preview(m,raw);
 
             auto pixels=std::make_shared<std::vector<uint8_t>>(std::move(raw));
-            auto install=^{if(self->_openRequest==request)[self installVideo:url reader:candidate image:first pixels:pixels];};
+            auto install=^{if(self->_openRequest==request){[self installVideo:url reader:candidate image:first pixels:pixels];if(firstOK)[self showIndex:firstOK];}};
             if(NSThread.isMainThread)install(); else dispatch_async(dispatch_get_main_queue(),install);
             return YES;
         }catch(const std::exception& e){
             NSString *error=[NSString stringWithFormat:@"Could not open video: %s",e.what()];
             if(initial)fprintf(stderr,"%s\n",e.what());
-            auto fail=^{if(self->_openRequest==request)self->_info.stringValue=error;};
+            auto fail=^{if(self->_openRequest==request){self->_mcpLoading=NO;self->_mcpIO=@"Import failed";self->_info.stringValue=error;if(self->_reader){[self describeBayer];auto b=self->_reader->source().bayer;[self->_bayerPopup selectItemAtIndex:!b?0:*b==Color::mono?1:NSInteger(*b)-6];}}};
             if(NSThread.isMainThread)fail(); else dispatch_async(dispatch_get_main_queue(),fail);
             return NO;
         }
@@ -3262,6 +3502,13 @@ static void styleSlatePanel(NSPanel *panel) {
 -(IBAction)jump:(id)sender { [self showIndex:std::max<NSInteger>(1,_number.integerValue)-1];[_win makeFirstResponder:_image]; }
 -(IBAction)stepButton:(NSButton*)sender { [self showIndex:_index+sender.tag];[_win makeFirstResponder:_image]; }
 #include "Workbench.inc"
+#include "SER.inc"
+#include "Color07.inc"
+#include "Files09.inc"
+#include "DBBridge.inc"
+#include "Details06.inc"
+#include "RGB08.inc"
+#include "MCP.inc"
 -(BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication *)app {return YES;}
 @end
 int main(int argc, char **argv){

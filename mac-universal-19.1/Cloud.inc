@@ -1,5 +1,10 @@
 static const unsigned char cloudRGB[7][3]={{56,143,250},{51,214,171},{255,189,61},{242,74,43},{173,108,255},{242,110,193},{182,226,67}};
+-(void)limbChanged:(id)sender {
+ _familyLimbLabel.stringValue=[NSString stringWithFormat:@"%.0f%%",_familyLimb.doubleValue];
+ if(sender&&_cloudBase&&_stackResult&&_showingStack){_cloudOn.state=1;_after=true;[self showStackResult];}
+}
 -(void)cloudClear {
+ _familyLimbMap=nil;_familyLimb.enabled=NO;_familyLimb.doubleValue=0;[self limbChanged:nil];
  _cloudAmount.doubleValue=100;_cloudPercent.stringValue=@"100%";
  _cloudBlur.clear();_soft.doubleValue=20;_softLabel.stringValue=@"20%";
  _cloudBase=nil;_cloudData=nil;_cloudOn.state=0;_cloudOn.enabled=NO;
@@ -19,6 +24,19 @@ static const unsigned char cloudRGB[7][3]={{56,143,250},{51,214,171},{255,189,61
  for(int k=0;k<n;k++){
   double angle=_cloudHue[k]*M_PI/180,scale=1+_cloudSat[k]/100;
   U[k]=scale*cos(angle)-1;V[k]=scale*sin(angle);changed|=angle!=0||scale!=1;
+ }
+ // Same scalar on the three channels, applied before the hue rotation.
+ if(_familyLimb.doubleValue>0&&_familyLimbMap.length==size_t(r.w)*r.h*2){
+  const auto *g=(const uint16_t*)_familyLimbMap.bytes;
+  double strength=mix*_familyLimb.doubleValue*.005/65535.;
+  for(size_t i=0;i<r.pixels.size();i+=3){
+   if(!g[i/3])continue;
+   auto z=r.pixels.data()+i;
+   double peak=std::max({z[0],z[1],z[2]})/65535.;
+   double head=std::clamp((1.-peak)/.50,0.,1.);
+   double scale=1+strength*g[i/3]*head*head*(3-2*head);
+   for(int j=0;j<3;j++)z[j]=uint16_t(std::min(65535L,lround(z[j]*scale)));
+  }
  }
  if(!changed)return r;
  double softness=_soft.doubleValue*.01;
@@ -52,6 +70,7 @@ static const unsigned char cloudRGB[7][3]={{56,143,250},{51,214,171},{255,189,61
  if(_cloudBase&&_cloudOn.state&&_stackResult&&_showingStack){_after=true;[self showStackResult];}
 }
 -(void)cloudResetAll:(id)sender {
+ _familyLimb.doubleValue=0;[self limbChanged:nil];
  _soft.doubleValue=20;_softLabel.stringValue=@"20%";
  _cloudAmount.doubleValue=100;_cloudPercent.stringValue=@"100%";
  if(!_cloudBase)return;
@@ -98,7 +117,10 @@ static const unsigned char cloudRGB[7][3]={{56,143,250},{51,214,171},{255,189,61
  job.arguments=@[@"-I",@"-S",@"-B",[dir stringByAppendingPathComponent:@"analyze.py"],path,@(r.w).stringValue,@(r.h).stringValue];
  if(![job launchAndReturnError:nil])throw std::runtime_error("Python unavailable");
  [job waitUntilExit];NSData *d=[NSData dataWithContentsOfFile:out];auto p=(const unsigned char*)d.bytes;
- if(job.terminationStatus||!d.length||!*p||*p>7||d.length!=1+*p*(3+size_t(r.w)*r.h))throw std::runtime_error("No reliable disk");
+ if(job.terminationStatus||!d.length||!*p||*p>7||d.length!=1+*p*(3+size_t(r.w)*r.h)+size_t(r.w)*r.h*2)throw std::runtime_error("No reliable disk");
+ NSUInteger bytes=size_t(r.w)*r.h*2;
+ NSData *gain=[d subdataWithRange:NSMakeRange(d.length-bytes,bytes)];
+ d=[d subdataWithRange:NSMakeRange(0,d.length-bytes)];p=(const unsigned char*)d.bytes;
  double hue[7]={},sat[7]={};BOOL enabled=_cloudOn.state;
  if(_cloudData){
   auto prev=(const unsigned char*)_cloudData.bytes;int a=*prev,b=*p;
@@ -138,13 +160,13 @@ static const unsigned char cloudRGB[7][3]={{56,143,250},{51,214,171},{255,189,61
   }
  }
  double savedSoft=_soft.doubleValue;double savedAmount=_cloudAmount.doubleValue;
- [self cloudInstall:d base:base image:r hue:hue sat:sat enabled:enabled amount:savedAmount soft:savedSoft];
+ [self cloudInstall:d base:base image:r hue:hue sat:sat enabled:enabled amount:savedAmount soft:savedSoft limbMap:gain limb:_familyLimb.doubleValue];
  }catch(...){_cloudNote.stringValue=@"Analysis failed · Check disk and input.";}
  }@finally{for(NSString *f in @[path,out])[NSFileManager.defaultManager removeItemAtPath:f error:nil];}
 }
--(void)cloudInstall:(NSData*)d base:(NSData*)base image:(const planetary::stack::Result&)r hue:(double*)hue sat:(double*)sat enabled:(BOOL)enabled amount:(double)savedAmount soft:(double)savedSoft {
+-(void)cloudInstall:(NSData*)d base:(NSData*)base image:(const planetary::stack::Result&)r hue:(double*)hue sat:(double*)sat enabled:(BOOL)enabled amount:(double)savedAmount soft:(double)savedSoft limbMap:(NSData*)gain limb:(double)amount {
  auto p=(const unsigned char*)d.bytes;
- [self cloudClear];_soft.doubleValue=savedSoft;[self softChanged:nil];_cloudAmount.doubleValue=savedAmount;
+ [self cloudClear];_familyLimbMap=gain;_familyLimb.enabled=gain!=nil;_familyLimb.doubleValue=amount;[self limbChanged:nil];_soft.doubleValue=savedSoft;[self softChanged:nil];_cloudAmount.doubleValue=savedAmount;
  _cloudPercent.stringValue=[NSString stringWithFormat:@"%.0f%%",savedAmount];
  _cloudOn.state=enabled;_cloudRegion=_pipelineRegion;_cloudBase=base;_cloudData=d;_cloudWidth=r.w;
  int n=*p;
@@ -179,9 +201,9 @@ static const unsigned char cloudRGB[7][3]={{56,143,250},{51,214,171},{255,189,61
 }
 -(void)cloudPrepare {
  if(!_cloudPanel){
- _cloudPanel=[[NSPanel alloc]initWithContentRect:NSMakeRect(0,0,472,657) styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskUtilityWindow backing:NSBackingStoreBuffered defer:NO];
+ _cloudPanel=[[NSPanel alloc]initWithContentRect:NSMakeRect(0,0,472,689) styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskUtilityWindow backing:NSBackingStoreBuffered defer:NO];
  _cloudPanel.title=@"Color Families";_cloudPanel.floatingPanel=YES;_cloudPanel.releasedWhenClosed=NO;
- auto add=[&](NSView *v,int x,int y,int w,int h){v.frame=NSMakeRect(x,y+68,w,h);[_cloudPanel.contentView addSubview:v];};
+ auto add=[&](NSView *v,int x,int y,int w,int h){v.frame=NSMakeRect(x,y+100,w,h);[_cloudPanel.contentView addSubview:v];};
  add([NSButton buttonWithTitle:@"Analyze" target:self action:@selector(cloudAnalyze:)],10,550,102,30);
  _cloudOn=[NSButton checkboxWithTitle:@"Apply" target:self action:@selector(cloudChange:)];
  add(_cloudOn,120,554,72,23);
@@ -195,7 +217,13 @@ static const unsigned char cloudRGB[7][3]={{56,143,250},{51,214,171},{255,189,61
  add(label,j==0?15:j==1?109:288,333,93,19);
  }
  _cloudRows=[NSView new];add(_cloudRows,12,26,448,307);
- auto note=[NSTextField labelWithString:@"Saved in projects · Excluded from presets"];note.font=[NSFont systemFontOfSize:11];add(note,16,-64,375,18);
+ auto note=[NSTextField labelWithString:@"Saved in projects · Excluded from presets"];note.font=[NSFont systemFontOfSize:11];add(note,16,-96,375,18);
+ add([NSTextField labelWithString:@"Limb Correction"],16,-62,117,20);
+ _familyLimb=[[FamilySlider alloc]initWithFrame:NSZeroRect];_familyLimb.minValue=0;_familyLimb.maxValue=100;_familyLimb.initialValue=0;
+ _familyLimb.target=self;_familyLimb.action=@selector(limbChanged:);_familyLimb.continuous=YES;
+ _familyLimb.toolTip=@"Analyze to estimate the limb profile. Double-click to reset.";
+ add(_familyLimb,136,-63,158,23);
+ _familyLimbLabel=[NSTextField labelWithString:@"0%"];_familyLimbLabel.alignment=NSTextAlignmentRight;add(_familyLimbLabel,296,-62,51,20);
  add([NSTextField labelWithString:@"Softness"],16,-30,65,20);
  _soft=[[FamilySlider alloc]initWithFrame:NSZeroRect];_soft.minValue=0;_soft.maxValue=100;_soft.initialValue=20;
  _soft.target=self;_soft.action=@selector(softChanged:);_soft.continuous=YES;
@@ -212,4 +240,42 @@ static const unsigned char cloudRGB[7][3]={{56,143,250},{51,214,171},{255,189,61
  [self cloudClear];NSRect screen=_win.screen.visibleFrame;
  [_cloudPanel setFrameTopLeftPoint:NSMakePoint(MIN(NSMaxX(screen)-480,NSMaxX(_win.frame)+6),MIN(NSMaxY(screen),NSMaxY(_win.frame)))];
  }
+}
+
+-(planetary::stack::Result)baseline191:(planetary::stack::Result)r preview:(BOOL)preview {
+ if(!_cloudBase)return r;
+ if(_cloudWidth!=r.w||_cloudBase.length!=r.pixels.size()*2){
+  if(preview&&!_image.cropMode){[self cloudClear];_cloudNote.stringValue=@"Image changed · Analyze again";}
+  return r;
+ }
+ const double mix=_cloudAmount.doubleValue/100.;
+ if(!_cloudOn.state||mix<=0)return r;
+ auto p=(const unsigned char*)_cloudData.bytes;int n=*p;p+=1+3*n;
+ double U[7],V[7];bool changed=false;
+ for(int k=0;k<n;k++){
+  double angle=_cloudHue[k]*M_PI/180,scale=1+_cloudSat[k]/100;
+  U[k]=scale*cos(angle)-1;V[k]=scale*sin(angle);changed|=angle!=0||scale!=1;
+ }
+ if(!changed)return r;
+ double softness=_soft.doubleValue*.01;
+ if(softness>0&&_cloudBlur.empty())_cloudBlur=families10::smooth(p,r.w,r.h,n);
+ auto linear=[](double a){a/=65535;return a<=.04045?a/12.92:pow((a+.055)/1.055,2.4);};
+ auto enc=[](double a){return (uint16_t)std::clamp(lround(65535*(a<=.0031308?12.92*a:1.055*pow(a,1/2.4)-.055)),0L,65535L);};
+ for(size_t i=0;i<r.pixels.size();i+=3,p+=n){
+  auto z=r.pixels.data()+i;
+  double u=1,v=0;
+  for(int k=0;k<n;k++){
+   double weight=p[k];
+   if(softness>0)weight+=softness*(_cloudBlur[(i/3)*n+k]-weight);
+   u+=U[k]*weight/255;v+=V[k]*weight/255;
+  }
+  if(u==1&&v==0)continue;
+  double a=linear(z[0]),b=linear(z[1]),c=linear(z[2]),y=.2126*a+.7152*b+.0722*c;
+  double x=(a-y)/1.5748,h=(c-y)/1.8556,R=1.5748*(u*x-v*h),B=1.8556*(u*h+v*x),G=-(.2126*R+.0722*B)/.7152;
+  double q=std::min({1.,(1-y)/std::max({1e-12,R,G,B}),y/std::max({1e-12,-R,-G,-B})});
+  double rr=y+q*R,gg=y+q*G,bb=y+q*B;
+  if(mix<1){rr=a+mix*(rr-a);gg=b+mix*(gg-b);bb=c+mix*(bb-c);}
+  z[0]=enc(rr);z[1]=enc(gg);z[2]=enc(bb);
+ }
+ return r;
 }

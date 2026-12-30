@@ -4,6 +4,9 @@
 }
 -(BOOL)writeProject:(NSURL*)url {
     if(!_stackResult)return NO;
+    if(_dbLegacyURL&&[url.URLByResolvingSymlinksInPath.path isEqual:_dbLegacyURL.URLByResolvingSymlinksInPath.path]){
+        _stackInfo.stringValue=@"Choose a new name to preserve the earlier project.";return NO;
+    }
     auto r=_stackResult;const auto d=_stackReference;
     NSData *raw=[NSData dataWithBytes:r->pixels.data() length:r->pixels.size()*sizeof(uint16_t)];
     NSMutableDictionary *project=[@{@"format":@"Planetary Studio Project",@"version":@2,
@@ -13,11 +16,17 @@
        @"disk":@[@(d.cx),@(d.cy),@(d.rx),@(d.ry)],
        @"source":_projectSource?:_url.path?:@"",@"processing":[self snapshotPreset],
        @"after":@(_after),@"zoom":@(_image.zoom)} mutableCopy];
+    project[@"mcp11Candidate"]=@YES;
+    if(_dbPaths.count){
+        if([self dbSuspended]){_stackInfo.stringValue=@"Restore geometry or clear suspended Dodge & Burn before saving.";return NO;}
+        project[@"dodgeBurn01"]=@{@"controls":_dbConfig,@"strokes":_dbPaths,@"geometry":_dbGeo};
+    }
+    if(_rgbAligned)project[@"rgb08"]=[self rgbState08];
     if(_cloudData){
         NSMutableArray *values=[NSMutableArray array];
         int n=*(const unsigned char*)_cloudData.bytes;
         for(int k=0;k<n;k++){[values addObject:@(_cloudHue[k])];[values addObject:@(_cloudSat[k])];}
-        project[@"colorFamilies"]=@{@"masks":_cloudData,@"values":values,@"amount":@(_cloudAmount.doubleValue),@"soft":@(_soft.doubleValue),@"apply":@(_cloudOn.state),@"region":@[@(_cloudRegion.x0),@(_cloudRegion.y0),@(_cloudRegion.x1),@(_cloudRegion.y1)]};
+        project[@"colorFamilies"]=@{@"limb":@(_familyLimb.doubleValue),@"limbMap":_familyLimbMap?:[NSData data],@"masks":_cloudData,@"values":values,@"amount":@(_cloudAmount.doubleValue),@"soft":@(_soft.doubleValue),@"apply":@(_cloudOn.state),@"region":@[@(_cloudRegion.x0),@(_cloudRegion.y0),@(_cloudRegion.x1),@(_cloudRegion.y1)]};
     }
     if(_reader&&!_stillMode){
         const auto m=_reader->metadata();auto native=_reader->source();
@@ -41,11 +50,11 @@
 -(IBAction)saveProjectAs:(id)sender {
     if(!_stackResult)return;
     NSSavePanel *panel=[NSSavePanel savePanel];panel.allowedFileTypes=@[@"psproj"];
-    panel.nameFieldStringValue=_projectURL.lastPathComponent?:[[_url.lastPathComponent stringByDeletingPathExtension] stringByAppendingPathExtension:@"psproj"]?:@"Planetary.psproj";
+    panel.nameFieldStringValue=(_dbLegacyURL&&[_projectURL isEqual:_dbLegacyURL])?[_projectURL.lastPathComponent.stringByDeletingPathExtension stringByAppendingString:@"-MCP11.psproj"]:_projectURL.lastPathComponent?:[[_url.lastPathComponent stringByDeletingPathExtension] stringByAppendingPathExtension:@"psproj"]?:@"Planetary.psproj";
     [panel beginSheetModalForWindow:_win completionHandler:^(NSModalResponse result){if(result==NSModalResponseOK)[self writeProject:panel.URL];}];
 }
 -(IBAction)saveProject:(id)sender {
-    if(_projectURL)[self writeProject:_projectURL];else [self saveProjectAs:nil];
+    if(_projectURL&&![_projectURL isEqual:_dbLegacyURL])[self writeProject:_projectURL];else [self saveProjectAs:nil];
 }
 // Restore the actual source and frame analysis rather than treating a video project as a still.
 -(BOOL)restoreProjectVideo:(NSDictionary*)saved source:(NSString*)path {
@@ -74,7 +83,7 @@
         _surfaceMode=[saved[@"surface"] boolValue];_targetMode.selectedSegment=_surfaceMode?1:0;_targetMode.enabled=YES;
         _slider.maxValue=m.frame_count;_slider.integerValue=index+1;_slider.enabled=YES;_number.enabled=YES;_number.integerValue=index+1;
         _back.enabled=index>0;_next.enabled=index+1<m.frame_count;_total.stringValue=[NSString stringWithFormat:@"/ %u",m.frame_count];
-        _bayerPopup.hidden=!reader->canSetBayer();_bayerPopup.enabled=reader->canSetBayer();
+        [self describeBayer];_bayerPopup.hidden=!reader->canSetBayer();_bayerPopup.enabled=reader->canSetBayer();
         [_bayerPopup selectItemAtIndex:!override?0:*override==Color::mono?1:NSInteger(*override)-6];
         NSInteger alignment=saved?std::clamp([saved[@"alignment"] integerValue],NSInteger(0),NSInteger(1)):(_stackResult->local?1:0);
         NSInteger scale=saved?std::clamp([saved[@"scaleIndex"] integerValue],NSInteger(0),NSInteger(2)):(_stackResult->scale==2?2:_stackResult->scale==1.5?1:0);
@@ -108,6 +117,13 @@
     id obj=[NSPropertyListSerialization propertyListWithData:encoded options:NSPropertyListImmutable format:nil error:&error];
     if(![obj isKindOfClass:NSDictionary.class]){[self projectNotice:@"Invalid project" text:@"Not a Planetary Studio project."];return NO;}
     NSDictionary *p=obj;
+    NSDictionary *db=p[@"dodgeBurn01"];
+    if(db){
+        if(![db isKindOfClass:NSDictionary.class]||!db11::valid(db[@"controls"])||![db[@"geometry"] isKindOfClass:NSArray.class]||
+           ![db[@"strokes"] isKindOfClass:NSArray.class]||[db[@"strokes"] count]>10000)return NO;
+        for(NSDictionary* item in db[@"strokes"])
+            if(![item isKindOfClass:NSDictionary.class]||!db11::valid(item[@"controls"])||!db11::points(item[@"points"]))return NO;
+    }
     if(![p[@"format"] isEqual:@"Planetary Studio Project"]||![@[@1,@2] containsObject:p[@"version"]]){[self projectNotice:@"Invalid project" text:@"Unsupported project version."];return NO;}
     int w=[p[@"width"] intValue],h=[p[@"height"] intValue];NSData *raw=p[@"rawRGB16"];
     NSArray *disk=p[@"disk"];
@@ -132,7 +148,12 @@
     _referenceLook.reset();_customLook.reset();
     if([p[@"video"] isKindOfClass:NSDictionary.class]&&[p[@"video"][@"surface"] isEqual:@YES])_aiSubject.selectedSegment=1;
     if(![self applyPresetState:p[@"processing"]])return NO;
+    if(db){
+        _dbOwner=_stackResult;_dbGeo=db[@"geometry"];_dbConfig=db[@"controls"];
+        _dbPaths=[db[@"strokes"] mutableCopy];_dbView=1;
+    }
     _after=p[@"after"]?[p[@"after"] boolValue]:YES;
+    _dbLegacyURL=[p[@"mcp11Candidate"] isEqual:@YES]?nil:url;
     _projectURL=url;_projectSource=[p[@"source"] isKindOfClass:NSString.class]?p[@"source"]:@"";
     _image.zoom=std::clamp([p[@"zoom"] doubleValue],0.,16.);
     [self showStackResult];[self syncZoom];_saveStack.enabled=YES;
@@ -144,6 +165,12 @@
         if([self restoreProjectVideo:_projectVideoState source:_projectSource]){[self showStackResult];[self syncZoom];}
         else _stackInfo.stringValue=@"Original video unavailable · restored embedded stack for editing";
     }
+    if([p[@"rgb08"] isKindOfClass:NSDictionary.class]&&!rgb08::mono(*_stackResult)){
+        rgb08::Shift s{};int i=0;for(NSString *key in @[@"red_x",@"red_y",@"blue_x",@"blue_y"]){
+          id n=p[@"rgb08"][key];if(![n isKindOfClass:NSNumber.class]||!std::isfinite([n doubleValue])||fabs([n doubleValue])>12)return NO;s[i++]=[n doubleValue];
+        }
+        BOOL after=_after;if(![self applyRGB08:s reason:@"Project"])return NO;if(!after){_after=NO;[self showStackResult];}
+    }
     if(p[@"colorFamilies"]){
         NSDictionary *f=p[@"colorFamilies"];
         if(![f isKindOfClass:NSDictionary.class])return NO;
@@ -154,6 +181,9 @@
         if(n<1||n>7||v.count!=2*n||m.length!=1+n*(3+size_t(g.w())*g.h()))return NO;
         auto valid=[](id a,double lo,double hi){return [a isKindOfClass:NSNumber.class]&&[a doubleValue]>=lo&&[a doubleValue]<=hi;};
         if(!valid(f[@"amount"],0,100)||!valid(f[@"soft"],0,100)||!valid(f[@"apply"],0,1))return NO;
+        NSData *gain=f[@"limbMap"];
+        if(gain&&(![gain isKindOfClass:NSData.class]||(gain.length&&gain.length!=size_t(g.w())*g.h()*2)))return NO;
+        if(f[@"limb"]&&!valid(f[@"limb"],0,100))return NO;
         double hval[7]={},sat[7]={};
         for(int k=0;k<n;k++){
             if(!valid(v[2*k],-180,180)||!valid(v[2*k+1],-100,200))return NO;
@@ -162,7 +192,7 @@
         [self cloudPrepare];
         const auto& basis=_croppedBasis?*_croppedBasis:*_stackResult;
         NSData *base=[NSData dataWithBytes:basis.pixels.data() length:basis.pixels.size()*2];
-        [self cloudInstall:m base:base image:basis hue:hval sat:sat enabled:[f[@"apply"] boolValue] amount:[f[@"amount"] doubleValue] soft:[f[@"soft"] doubleValue]];
+        [self cloudInstall:m base:base image:basis hue:hval sat:sat enabled:[f[@"apply"] boolValue] amount:[f[@"amount"] doubleValue] soft:[f[@"soft"] doubleValue] limbMap:(gain.length?gain:nil) limb:(gain.length?[f[@"limb"] doubleValue]:0)];
     }
     [self clearProcessingHistory];[self recordProcessingHistory];
     return YES;
@@ -216,7 +246,7 @@
     auto url=[NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:@"Planetary-Project-Smoke.psproj"]];
     bool ok=[self writeProject:url]&&profiles;_aiSubject.selectedSegment=0;
     _fine.integerValue=0;[self contrastMove:nil];
-    ok=ok&&[self readProject:url]&&_stackResult->pixels==raw&&_fine.integerValue==23&&_referenceAmount.integerValue==70&&_referenceIndex==4&&_customLook&&_customLook->size==33&&_stackResult->scale==2&&std::abs(_stackResult->pixfrac-.72f)<.001f;
+    ok=ok&&[self readProject:url]&&_stackResult->pixels==raw&&_fine.integerValue==23&&_referenceAmount.integerValue==70&&_referenceIndex==4&&_customLook&&_customLook->size==65&&_stackResult->scale==2&&std::abs(_stackResult->pixfrac-.72f)<.001f;
     ok=ok&&_selections[0].brush&&_selections[0].brush->alpha[0]==0&&_selections[0].inverted;
     ok=ok&&_pipeline->render([self finishSettings]).pixels==render.pixels&&_stackReference.cx==ref.cx&&_stackReference.rx==ref.rx;
     ok=ok&&[[self snapshotPreset] isEqual:state];

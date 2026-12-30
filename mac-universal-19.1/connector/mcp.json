@@ -1,0 +1,1 @@
+{"mcpServers":{"planetary-mcp09":{"type":"stdio","command":"/usr/bin/python3","args":["-I","-B","${PLUGIN_ROOT}/server.py"]}}}

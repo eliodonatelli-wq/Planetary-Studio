@@ -74,8 +74,8 @@ static planetary::stack::Result decodeStillFITS(const char *path){
     }
     return out;
 }
-static planetary::stack::Result decodeStillImage(NSURL *url){
-    auto src=CGImageSourceCreateWithURL((__bridge CFURLRef)url,nullptr);
+static planetary::stack::Result decodeStillImage(NSURL *url,NSData *verified=nil){
+    auto src=verified?CGImageSourceCreateWithData((__bridge CFDataRef)verified,nullptr):CGImageSourceCreateWithURL((__bridge CFURLRef)url,nullptr);
     if(!src)throw std::runtime_error("Image format not recognized by macOS.");
     auto dict=CFBridgingRelease(CGImageSourceCopyPropertiesAtIndex(src,0,nullptr));
     auto p=(NSDictionary*)dict;

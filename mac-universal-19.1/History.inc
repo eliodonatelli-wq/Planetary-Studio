@@ -2,10 +2,14 @@
     _undoStates=[NSMutableArray array];_redoStates=[NSMutableArray array];_historyGesture=NO;
 }
 -(NSDictionary*)historyState {
-    return [self snapshotPreset];
+    NSDictionary *base=[self snapshotPreset];
+    if(!_dbPaths.count)return base;
+    auto state=[base mutableCopy];
+    state[@"dbHistory"]=@{@"paths":[_dbPaths copy],@"geometry":_dbGeo,@"controls":_dbConfig};
+    return state;
 }
 -(void)recordProcessingHistory {
-    if(_historyMute||!_stackResult||_settingPreset)return;
+    if(_dbPath||_historyMute||!_stackResult||_settingPreset)return;
     if(!_undoStates)[self clearProcessingHistory];
     NSDictionary *state=[self historyState];if(!state)return;
     const auto type=NSApp.currentEvent.type;
@@ -38,6 +42,9 @@
 -(BOOL)restoreHistoryState:(NSDictionary*)state {
     BOOL was=_historyMute;_historyMute=YES;_after=true;
     if(!state[@"custom"])_customLook.reset();
+    NSDictionary *db=state[@"dbHistory"];
+    [self dbClear];
+    if(db){_dbPaths=[db[@"paths"] mutableCopy];_dbGeo=db[@"geometry"];_dbConfig=db[@"controls"];}
     BOOL ok=[self applyPresetStateImpl:state];_historyMute=was;_historyGesture=NO;
     return ok;
 }
@@ -51,7 +58,7 @@
     NSDictionary *next=_redoStates.lastObject;
     if([self restoreHistoryState:next]){[_undoStates addObject:next];[_redoStates removeLastObject];}
 }
--(IBAction)resetAllProcessing:(id)sender { [self cloudClear];
+-(IBAction)resetAllProcessing:(id)sender { [self dbClear];[self cloudClear];
     if(!_stackResult)return;
     _after=true;
     if([self applyPresetState:@{@"gaussianBands":@(_gaussianBands)}]){
