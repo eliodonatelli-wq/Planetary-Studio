@@ -3501,6 +3501,7 @@ static void styleSlatePanel(NSPanel *panel) {
 -(IBAction)slide:(id)sender { [self showIndex:_slider.integerValue-1];[_win makeFirstResponder:_image]; }
 -(IBAction)jump:(id)sender { [self showIndex:std::max<NSInteger>(1,_number.integerValue)-1];[_win makeFirstResponder:_image]; }
 -(IBAction)stepButton:(NSButton*)sender { [self showIndex:_index+sender.tag];[_win makeFirstResponder:_image]; }
+#include "Installer.inc"
 #include "Workbench.inc"
 #include "SER.inc"
 #include "Color07.inc"

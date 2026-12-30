@@ -18,12 +18,20 @@ cp mac-universal-19.1/artwork/AppIcon.icns "$app/Contents/Resources/AppIcon.icns
 mkdir -p "$app/Contents/Resources/palettes"
 cp mac-universal-19.1/palettes/{Jupiter.cube,Saturn.txt,Mars.txt} "$app/Contents/Resources/palettes/"
 cp "mac-universal-19.1/Processing Presets.plist" "$app/Contents/Resources/"
-cp mac-universal-19.1/manual/*.pdf "$app/Contents/Resources/"
+cp mac-universal-19.1/manual/Planetary_Studio_19.6.1_{IT,EN}.pdf "$app/Contents/Resources/"
+kit="$app/Contents/Resources/PluginKit"
+mkdir -p "$kit/connector"
+cp mac-universal-19.1/PluginKit/manage.py "$kit/"
+for resource in .codex-plugin/plugin.json plugin.json mcp.json server.py colors.json details.json \
+  assets/planetary-studio.png skills/planetary-stacking-plugin-test/{SKILL.md,references/colore.md}; do
+  mkdir -p "$kit/connector/$(dirname "$resource")"
+  cp "mac-universal-19.1/connector/$resource" "$kit/connector/$resource"
+done
 for a in arm64 x86_64; do
  dst="$app/Contents/Resources/$a"
  if [ ! -d "$dst" ]; then ditto "build/runtime-19.1/$a" "$dst"; fi
  cp mac-universal-19.1/analyze.py "$dst/"
 done
 codesign --force --sign - "$app"
-cp mac-universal-19.1/manual/*.pdf mac-universal-19.1/dist/
+cp mac-universal-19.1/manual/Planetary_Studio_19.6.1_{IT,EN}.pdf mac-universal-19.1/dist/
 (cd mac-universal-19.1 && ctest --preset macos-arm64-release)

@@ -10,3 +10,6 @@ target_link_libraries(PlanetaryStudioBlink PRIVATE "-framework AppKit" "-framewo
 enable_testing()
 add_test(NAME universal COMMAND lipo "$<TARGET_FILE:PlanetaryStudioBlink>" -verify_arch arm64 x86_64)
 add_test(NAME signature COMMAND codesign --verify --deep --strict --all-architectures "${app}")
+set(resources "${app}/Contents/Resources")
+add_test(NAME plugin_bundle COMMAND "${resources}/${CMAKE_HOST_SYSTEM_PROCESSOR}/python/bin/python3.12"
+    -I -B -S "${CMAKE_CURRENT_SOURCE_DIR}/PluginKit/check_bundle.py" "${resources}" "${CMAKE_CURRENT_SOURCE_DIR}/.local/tmp")

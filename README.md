@@ -2,9 +2,13 @@
 
 Source repository for Elio Donatelli's planetary astrophotography application.
 
-## Mac Universal 19.6.1
+## Mac Universal 19.6.1 · Installer02
 
-The [Universal build and connector](mac-universal-19.1/README.md) support Apple silicon and Intel Macs. The historical branch and source directory retain their 19.1 names. Run `bash mac-universal-19.1/build.sh` to build 19.6.1.
+[Manuale italiano (PDF)](mac-universal-19.1/manual/Planetary_Studio_19.6.1_IT.pdf) · [English guide (PDF)](mac-universal-19.1/manual/Planetary_Studio_19.6.1_EN.pdf)
+
+This edition bundles the optional Planetary Studio MCP plugin, workflow skill and private runtime. Use **MCP Folders** to install, update or remove the plugin. [ChatGPT Desktop for macOS](https://chatgpt.com/download/) is a separate application. The guides cover setup and verification on pages 3–6.
+
+[Build instructions and compatibility](mac-universal-19.1/README.md) · Run `bash mac-universal-19.1/build.sh` from the repository root. The Mac branch and source folder retain their historical 19.1 names.
 
 ## Historical baseline
 

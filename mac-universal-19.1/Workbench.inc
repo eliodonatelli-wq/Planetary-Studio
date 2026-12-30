@@ -29,6 +29,11 @@
     _inMenu09=item(folders,@"Allow Input Folder…",@selector(folder09:),@"",self);
     _outMenu09=item(folders,@"Allow Export Folder…",@selector(folder09:),@"",self);
     item(folders,@"Revoke Both",@selector(clearFolders09:),@"",self);
+    [folders addItem:NSMenuItem.separatorItem];
+    NSInteger pluginIndex=0;
+    for(NSString *label in @[@"Stato e versione plugin ChatGPT…",@"Installa plugin ChatGPT…",@"Aggiorna plugin ChatGPT…",@"Disinstalla plugin ChatGPT…"])
+        item(folders,label,@selector(pluginAction:),@"",self).tag=pluginIndex++;
+    if(![self hasChatGPT])item(folders,@"Scarica ChatGPT Desktop…",@selector(pluginDownload:),@"",self);
     item(file,@"Open Project…",@selector(openProject:),@"o",self);
     item(file,@"Import…",@selector(importMedia:),@"o",self).keyEquivalentModifierMask=NSEventModifierFlagCommand|NSEventModifierFlagShift;
     item(file,@"Save Project…",@selector(saveProject:),@"s",self);
