@@ -74,18 +74,18 @@ partial class Studio {
         int n=(int)frameIndex.Value,r=seq.order[n-1],k=Kept();
         frameBox.Text=n.ToString();total.Text="/ "+seq.order.Length;
         keepBox.Text=k.ToString();fractionText.Text=(100.0*k/seq.first.valid).ToString("0.#")+"% · of "+seq.first.valid;
-        rankText.Text=(r==0?"Invalid":"Rank "+r+" of "+seq.first.valid)+"  ·  Frame "+n+"  ·  "+(r>0&&r<=k?"included":"excluded");
+        skipped.Text="Skipped · "+seq.order.Count(x=>x==-1)+" decode · "+seq.order.Count(x=>x==-2)+" stripes";rankText.Text=(r<=0?"Invalid":"Rank "+r+" of "+seq.first.valid)+"  ·  Frame "+n+"  ·  "+(r>0&&r<=k?"included":"excluded");
         showFrame.Content=frameMode?"Show Stack":"Show Frame";
         showFrame.IsEnabled=raw!=seq.first;Plot();
     }
     async Task CalculateStack(){
-        if(seq==null)return;
+        if(seq==null)return;cancelStack(0);if(startMode.SelectedIndex>0&&seq.surface==0){align.SelectedIndex=0;drizzle.SelectedIndex=2;}
         var file=seq.path;var k=Kept();int mode=seq.surface,b=seq.pattern,local=alignment.IsChecked==true?1:0;
         float scale=1+.5f*drizzle.SelectedIndex,frac=(float)pixfrac.Value/100;
         var timer=System.Diagnostics.Stopwatch.StartNew();status.Text="Stacking…";
         seq.Verify();var f=await Task.Run(()=>Frame.Stack(file,-k,scale,frac,local,mode,b,seq));
         f.source=seq.original;f.note=(local==1?"Local":"Global")+" stack · "+timer.Elapsed.TotalSeconds.ToString("0.00")+" s";
-        await Render(f,new State(),false);
+        var style=new State();style.opt[0]=mode;StartMode(style,startMode.SelectedIndex);await Render(f,style,false);
     }
     void Numbers(TextBox box,Action<int> change){
         Action commit=delegate{int n;if(int.TryParse(box.Text,out n)&&seq!=null)change(n);Info();};

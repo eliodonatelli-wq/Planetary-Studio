@@ -37,7 +37,7 @@ partial class Studio {
             var s=Clone();s.Upgrade();
             s.layers.RemoveAll(l=>l.Manual);
             foreach(var l in s.layers){l.alpha=null;l.v[17]=0;}
-            s.tools[33]=0;s.tools[34]=6;Array.Clear(s.tools,0,5);s.active=0;return s;
+            s.family=null;s.paths.Clear();s.db=DBDefault();s.opt[7]=0;Array.Clear(s.opt,2,4);Array.Copy(Defaults19(),20,s.opt,20,18);s.tools[33]=0;s.tools[34]=6;Array.Clear(s.tools,0,5);s.active=0;return s;
         }
         public void WriteLayers(BinaryWriter b){
             b.Write(layers.Count);b.Write(active);
@@ -69,7 +69,7 @@ partial class Studio {
     static ushort[] Calculate(Frame f,State s,int[] dims,int view){
         lock(renderLock)return RenderPixels(f,s,dims,view);
     }
-    static ushort[] RenderPixels(Frame f,State s,int[] dims,int view){
+    static ushort[] RenderPixels(Frame f,State s,int[] dims,int view,int mode=0,double[] stats=null){
         long maskBytes=(long)f.w*f.h*s.layers.Count(l=>l.alpha!=null);
         if(maskBytes>320000000)throw new InvalidDataException("Masks exceed the 320 MB project budget.");
         var output=new ushort[f.pixels.Length];
@@ -86,8 +86,8 @@ partial class Studio {
                 l.alpha.CopyTo(masks,pos);pos+=area;
             }
         }
-        Check(process(f.w,f.h,f.pixels,s.values,lut,output,s.Pack(),dims,layers,s.layers.Count,masks,pos,s.active,view,f.disk));
-        return output;
+        Check(process(f.w,f.h,f.pixels,s.values,lut,output,s.Pack(),dims,layers,s.layers.Count,masks,pos,s.active,view,f.disk,s.opt));
+        return FinishPixels(s,dims,output,mode,stats);
     }
     [DllImport("Engine.dll")]static extern IntPtr beginStroke(int w,int h,byte[] alpha,out IntPtr handle);
     [DllImport("Engine.dll")]static extern void endStroke(IntPtr handle);

@@ -1,0 +1,2258 @@
+[
+ {
+  "name": "planetary09_ping",
+  "description": "Ping Planetary Studio 19.6.1 on this Windows PC.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {},
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "planetary09_status",
+  "description": "Current controls, progress and last receipt. Waits locally up to 7 seconds for analysis/stack/Auto Pick. Poll while loading/analyzing/stacking or Auto Pick. Last calculation is historical; DONE confirms that calculation only.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {},
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "planetary09_import",
+  "description": "picker asks user on Windows for SER/video/image, replacing session on approval. jupiter and moon are reserved for local test inputs and unavailable in source builds.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "source": {
+     "type": "string",
+     "enum": [
+      "picker",
+      "jupiter",
+      "moon"
+     ]
+    }
+   },
+   "additionalProperties": false,
+   "required": [
+    "source"
+   ]
+  }
+ },
+ {
+  "name": "planetary09_bayer",
+  "description": "Override Bayer on supported SER/mono AVI. Clears stack, reanalyzes. Auto follows header or mono AVI.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "pattern": {
+     "type": "string",
+     "enum": [
+      "auto",
+      "mono",
+      "RGGB",
+      "GRBG",
+      "GBRG",
+      "BGGR"
+     ]
+    }
+   },
+   "additionalProperties": false,
+   "required": [
+    "pattern"
+   ]
+  }
+ },
+ {
+  "name": "planetary09_target",
+  "description": "Clears stack, reranks. Lunar Surface only supports Manual Global Native.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "target": {
+     "type": "string",
+     "enum": [
+      "planet",
+      "lunar_surface"
+     ]
+    }
+   },
+   "additionalProperties": false,
+   "required": [
+    "target"
+   ]
+  }
+ },
+ {
+  "name": "planetary09_seek",
+  "description": "Preview by one-based original frame number.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "frame": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 2147483647
+    }
+   },
+   "additionalProperties": false,
+   "required": [
+    "frame"
+   ]
+  }
+ },
+ {
+  "name": "planetary09_preview",
+  "description": "Previous, next or return to calculated stack.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "view": {
+     "type": "string",
+     "enum": [
+      "previous",
+      "next",
+      "stack"
+     ]
+    }
+   },
+   "additionalProperties": false,
+   "required": [
+    "view"
+   ]
+  }
+ },
+ {
+  "name": "planetary09_quality",
+  "description": "Rank zero gives curve deciles. Positive one-based rank returns frame and relative score.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "rank": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 2147483647
+    }
+   },
+   "additionalProperties": false,
+   "required": [
+    "rank"
+   ]
+  }
+ },
+ {
+  "name": "planetary09_pick_rank",
+  "description": "Preview one-based quality rank, best first.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "rank": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 2147483647
+    }
+   },
+   "additionalProperties": false,
+   "required": [
+    "rank"
+   ]
+  }
+ },
+ {
+  "name": "planetary09_mode",
+  "description": "Manual retains edits. ONLY on explicit request: auto_a/b force Global 2x and AI Planet60/Lunar40, may apply immediately to matching stack.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "mode": {
+     "type": "string",
+     "enum": [
+      "manual",
+      "auto_a",
+      "auto_b"
+     ]
+    }
+   },
+   "additionalProperties": false,
+   "required": [
+    "mode"
+   ]
+  }
+ },
+ {
+  "name": "planetary09_alignment",
+  "description": "Manual Planet. Local forces Native.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "alignment": {
+     "type": "string",
+     "enum": [
+      "global",
+      "local"
+     ]
+    }
+   },
+   "additionalProperties": false,
+   "required": [
+    "alignment"
+   ]
+  }
+ },
+ {
+  "name": "planetary09_scale",
+  "description": "Manual Global Planet. Drizzle input <=2.5MP.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "scale": {
+     "type": "string",
+     "enum": [
+      "native",
+      "1.5x",
+      "2x"
+     ]
+    }
+   },
+   "additionalProperties": false,
+   "required": [
+    "scale"
+   ]
+  }
+ },
+ {
+  "name": "planetary09_pixfrac",
+  "description": "Drizzle drop size in integer percent.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "percent": {
+     "type": "integer",
+     "minimum": 25,
+     "maximum": 100
+    }
+   },
+   "additionalProperties": false,
+   "required": [
+    "percent"
+   ]
+  }
+ },
+ {
+  "name": "planetary09_percent",
+  "description": "Select best percentage of valid frames, without calculating.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "percent": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 100
+    }
+   },
+   "additionalProperties": false,
+   "required": [
+    "percent"
+   ]
+  }
+ },
+ {
+  "name": "planetary09_count",
+  "description": "Select exact number of best valid frames.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "count": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 2147483647
+    }
+   },
+   "additionalProperties": false,
+   "required": [
+    "count"
+   ]
+  }
+ },
+ {
+  "name": "planetary09_auto_pick",
+  "description": "Estimate count only, Planet >=32 valid. Poll status. Does not enable Auto A/B.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {},
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "planetary09_calculate",
+  "description": "Use raw_only for raw stack (requires Manual, neutral). configured only with explicit permission for current edits or Auto A/B. Poll status for new DONE.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "intent": {
+     "type": "string",
+     "enum": [
+      "raw_only",
+      "configured"
+     ]
+    }
+   },
+   "additionalProperties": false,
+   "required": [
+    "intent"
+   ]
+  }
+ },
+ {
+  "name": "planetary09_cancel",
+  "description": "Cancel active stack or Auto Pick only.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {},
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "planetary09_save_stack",
+  "description": "Save raw stack only. User must choose a new destination on Windows. Poll status for SAVED. JPEG 8 bit, others 16.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "format": {
+     "type": "string",
+     "enum": [
+      "tiff",
+      "fits",
+      "png",
+      "jpg"
+     ]
+    }
+   },
+   "additionalProperties": false,
+   "required": [
+    "format"
+   ]
+  }
+ },
+ {
+  "name": "planetary09_set_rotation",
+  "description": "Absolute clockwise angle on displayed stack or image. previous restores last MCP change.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "angle": {
+     "type": "string",
+     "enum": [
+      "90",
+      "0",
+      "previous"
+     ]
+    }
+   },
+   "additionalProperties": false,
+   "required": [
+    "angle"
+   ]
+  }
+ },
+ {
+  "name": "planetary09_sharpening",
+  "description": "Final Finish Sharpening of displayed stack or image. get, previous or set with integer amount 0..100.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "action": {
+     "type": "string",
+     "enum": [
+      "get",
+      "previous",
+      "set"
+     ]
+    },
+    "amount": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 100
+    }
+   },
+   "additionalProperties": false,
+   "required": [
+    "action"
+   ]
+  }
+ },
+ {
+  "name": "planetary09_rejections",
+  "description": "Pre-ranking decode and stripe rejection totals.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {},
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "planetary09_rejection_frame",
+  "description": "Pre-ranking reason for original one-based frame.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "frame": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 2147483647
+    }
+   },
+   "additionalProperties": false,
+   "required": [
+    "frame"
+   ]
+  }
+ },
+ {
+  "name": "planetary09_details",
+  "description": "Read actual displayed stack or image Details parameters, availability, image_id and revision. No pixels.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {},
+   "required": [],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "planetary09_deconvolution",
+  "description": "Wiener radius_px (step 0.1), mix %. Or AI subject with independent Planet and Lunar slider percentages (not effective gain). Choose matching method explicitly. Change only supplied fields. Use latest image_id and revision from details or last response.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "image_id": {
+     "type": "string"
+    },
+    "revision": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "method": {
+     "type": "string",
+     "enum": [
+      "wiener",
+      "ai"
+     ]
+    },
+    "radius_px": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 14,
+     "multipleOf": 0.1
+    },
+    "mix": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 100,
+     "multipleOf": 1
+    },
+    "subject": {
+     "type": "string",
+     "enum": [
+      "planet",
+      "lunar_surface"
+     ]
+    },
+    "planet_amount": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 100
+    },
+    "lunar_amount": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 100
+    }
+   },
+   "required": [
+    "image_id",
+    "revision"
+   ],
+   "additionalProperties": false,
+   "minProperties": 3
+  }
+ },
+ {
+  "name": "planetary09_bands",
+  "description": "Gaussian 3 bands or Classic. In Classic coarse means Local Contrast. Sharp only available in Gaussian. Change only supplied fields. Use latest image_id and revision from details or last response.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "image_id": {
+     "type": "string"
+    },
+    "revision": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "algorithm": {
+     "type": "string",
+     "enum": [
+      "gaussian",
+      "classic"
+     ]
+    }
+   },
+   "required": [
+    "image_id",
+    "revision"
+   ],
+   "additionalProperties": false,
+   "minProperties": 3
+  }
+ },
+ {
+  "name": "planetary09_fine",
+  "description": "Fine band gain/noise %, radius multiplier, signed center, Sharp 0.01..1 Gaussian only. Change only supplied fields. Use latest image_id and revision from details or last response.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "image_id": {
+     "type": "string"
+    },
+    "revision": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "gain_fine": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 100,
+     "multipleOf": 1
+    },
+    "noise_fine": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 100,
+     "multipleOf": 1
+    },
+    "radius_fine": {
+     "type": "number",
+     "minimum": 0.5,
+     "maximum": 1.75,
+     "multipleOf": 0.01
+    },
+    "center_fine": {
+     "type": "integer",
+     "minimum": -75,
+     "maximum": 75,
+     "multipleOf": 1
+    },
+    "sharp_fine": {
+     "type": "number",
+     "minimum": 0.01,
+     "maximum": 1,
+     "multipleOf": 0.01
+    }
+   },
+   "required": [
+    "image_id",
+    "revision"
+   ],
+   "additionalProperties": false,
+   "minProperties": 3
+  }
+ },
+ {
+  "name": "planetary09_medium",
+  "description": "Medium band gain/noise %, radius multiplier, signed center, Sharp 0.01..1 Gaussian only. Change only supplied fields. Use latest image_id and revision from details or last response.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "image_id": {
+     "type": "string"
+    },
+    "revision": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "gain_medium": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 100,
+     "multipleOf": 1
+    },
+    "noise_medium": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 100,
+     "multipleOf": 1
+    },
+    "radius_medium": {
+     "type": "number",
+     "minimum": 0.5,
+     "maximum": 1.75,
+     "multipleOf": 0.01
+    },
+    "center_medium": {
+     "type": "integer",
+     "minimum": -75,
+     "maximum": 75,
+     "multipleOf": 1
+    },
+    "sharp_medium": {
+     "type": "number",
+     "minimum": 0.01,
+     "maximum": 1,
+     "multipleOf": 0.01
+    }
+   },
+   "required": [
+    "image_id",
+    "revision"
+   ],
+   "additionalProperties": false,
+   "minProperties": 3
+  }
+ },
+ {
+  "name": "planetary09_coarse",
+  "description": "Coarse band gain/noise %, radius multiplier, signed center, Sharp 0.01..1 Gaussian only. Change only supplied fields. Use latest image_id and revision from details or last response.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "image_id": {
+     "type": "string"
+    },
+    "revision": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "gain_coarse": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 100,
+     "multipleOf": 1
+    },
+    "noise_coarse": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 100,
+     "multipleOf": 1
+    },
+    "radius_coarse": {
+     "type": "number",
+     "minimum": 0.5,
+     "maximum": 1.75,
+     "multipleOf": 0.01
+    },
+    "center_coarse": {
+     "type": "integer",
+     "minimum": -75,
+     "maximum": 75,
+     "multipleOf": 1
+    },
+    "sharp_coarse": {
+     "type": "number",
+     "minimum": 0.01,
+     "maximum": 1,
+     "multipleOf": 0.01
+    }
+   },
+   "required": [
+    "image_id",
+    "revision"
+   ],
+   "additionalProperties": false,
+   "minProperties": 3
+  }
+ },
+ {
+  "name": "planetary09_clahe",
+  "description": "CLAHE intensity %, balance -100 Luma to +100 Chroma, local_scale %, contrast_limit multiplier. Change only supplied fields. Use latest image_id and revision from details or last response.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "image_id": {
+     "type": "string"
+    },
+    "revision": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "intensity": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 100
+    },
+    "balance": {
+     "type": "number",
+     "minimum": -100,
+     "maximum": 100
+    },
+    "local_scale": {
+     "type": "number",
+     "minimum": 2,
+     "maximum": 100
+    },
+    "contrast_limit": {
+     "type": "number",
+     "minimum": 1,
+     "maximum": 16
+    }
+   },
+   "required": [
+    "image_id",
+    "revision"
+   ],
+   "additionalProperties": false,
+   "minProperties": 3
+  }
+ },
+ {
+  "name": "planetary09_denoise",
+  "description": "Select mode explicitly; strong/detail are AI profiles, amounts in percent. Setting a remembered value alone does not switch mode. Change only supplied fields. Use latest image_id and revision from details or last response.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "image_id": {
+     "type": "string"
+    },
+    "revision": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "mode": {
+     "type": "string",
+     "enum": [
+      "off",
+      "nlm",
+      "ai"
+     ]
+    },
+    "profile": {
+     "type": "string",
+     "enum": [
+      "strong",
+      "detail"
+     ]
+    },
+    "nlm_amount": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 100,
+     "multipleOf": 1
+    },
+    "ai_amount": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 100,
+     "multipleOf": 1
+    }
+   },
+   "required": [
+    "image_id",
+    "revision"
+   ],
+   "additionalProperties": false,
+   "minProperties": 3
+  }
+ },
+ {
+  "name": "planetary09_final",
+  "description": "Final Sharpening amount and masking, percent. Change only supplied fields. Use latest image_id and revision from details or last response.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "image_id": {
+     "type": "string"
+    },
+    "revision": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "amount": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 100,
+     "multipleOf": 1
+    },
+    "masking": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 100,
+     "multipleOf": 1
+    }
+   },
+   "required": [
+    "image_id",
+    "revision"
+   ],
+   "additionalProperties": false,
+   "minProperties": 3
+  }
+ },
+ {
+  "name": "planetary09_orton",
+  "description": "Orton Effect intensity % and radius in pixels. Change only supplied fields. Use latest image_id and revision from details or last response.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "image_id": {
+     "type": "string"
+    },
+    "revision": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "orton_intensity": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 100,
+     "multipleOf": 1
+    },
+    "orton_radius_px": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 24,
+     "multipleOf": 1
+    }
+   },
+   "required": [
+    "image_id",
+    "revision"
+   ],
+   "additionalProperties": false,
+   "minProperties": 3
+  }
+ },
+ {
+  "name": "planetary09_mask",
+  "description": "Define and apply ellipse atomically. Full raw source pixels before crop, flips and rotation. x,y center from top left, rx,ry semiaxes, angle degrees, feather and limb %. All four geometry fields required for new ellipse. Reset group mask to clear. Change only supplied fields. Use latest image_id and revision from details or last response.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "image_id": {
+     "type": "string"
+    },
+    "revision": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "x": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 32000000
+    },
+    "y": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 32000000
+    },
+    "rx": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 32000000
+    },
+    "ry": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 32000000
+    },
+    "angle": {
+     "type": "number",
+     "minimum": -90,
+     "maximum": 90
+    },
+    "feather": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 60,
+     "multipleOf": 1
+    },
+    "limb": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 100,
+     "multipleOf": 1
+    }
+   },
+   "required": [
+    "image_id",
+    "revision"
+   ],
+   "additionalProperties": false,
+   "minProperties": 3
+  }
+ },
+ {
+  "name": "planetary09_clear_mask",
+  "description": "Clear applied detail ellipse only, keeping feather and limb values. Use latest image_id and revision from details or last response.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "image_id": {
+     "type": "string"
+    },
+    "revision": {
+     "type": "integer",
+     "minimum": 0
+    }
+   },
+   "required": [
+    "image_id",
+    "revision"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "planetary09_reset",
+  "description": "Reset a single Details group. bands resets algorithm only. mask clears ellipse and resets protection. all_details only if explicitly requested. Use latest image_id and revision from details or last response.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "image_id": {
+     "type": "string"
+    },
+    "revision": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "group": {
+     "type": "string",
+     "enum": [
+      "deconvolution",
+      "bands",
+      "fine",
+      "medium",
+      "coarse",
+      "clahe",
+      "denoise",
+      "final",
+      "orton",
+      "mask",
+      "all_details"
+     ]
+    }
+   },
+   "required": [
+    "image_id",
+    "revision",
+    "group"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "planetary09_restore",
+  "description": "Restore the previous Details patch once, same image and revision only. Use latest image_id and revision from details or last response.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "image_id": {
+     "type": "string"
+    },
+    "revision": {
+     "type": "integer",
+     "minimum": 0
+    }
+   },
+   "required": [
+    "image_id",
+    "revision"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "planetary09_image",
+  "description": "ONLY on explicit user request to share a PNG with the MCP client. raw = unedited full input stack, current = exact viewer RGB16 buffer. Up to 4 MP. Never call automatically. Use latest image_id and revision from details or last response.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "image_id": {
+     "type": "string"
+    },
+    "revision": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "view": {
+     "type": "string",
+     "enum": [
+      "raw",
+      "current"
+     ]
+    },
+    "share": {
+     "type": "string",
+     "enum": [
+      "send_png_to_client"
+     ]
+    }
+   },
+   "required": [
+    "image_id",
+    "revision",
+    "view",
+    "share"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "planetary09_color",
+  "description": "Read current color, curves, mixer, selections, dynamic families and Final Finish. No pixels.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {},
+   "required": [],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "planetary09_global_color",
+  "description": "Main Color panel. Signed WB and saturation, positive vibrance, black point percent. Use latest image_id and revision from details or last response.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "image_id": {
+     "type": "string"
+    },
+    "revision": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "temperature": {
+     "type": "integer",
+     "minimum": -100,
+     "maximum": 100,
+     "multipleOf": 1
+    },
+    "tint": {
+     "type": "integer",
+     "minimum": -100,
+     "maximum": 100,
+     "multipleOf": 1
+    },
+    "saturation": {
+     "type": "integer",
+     "minimum": -100,
+     "maximum": 100,
+     "multipleOf": 1
+    },
+    "vibrance": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 100,
+     "multipleOf": 1
+    },
+    "black_point": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 12
+    }
+   },
+   "required": [
+    "image_id",
+    "revision"
+   ],
+   "additionalProperties": false,
+   "minProperties": 3
+  }
+ },
+ {
+  "name": "planetary09_reference",
+  "description": "Color Reference: change source or mix %. picker opens a local file sheet only. Wait for user then read color. Use latest image_id and revision from details or last response.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "image_id": {
+     "type": "string"
+    },
+    "revision": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "source": {
+     "type": "string",
+     "enum": [
+      "off",
+      "jupiter_cassini",
+      "saturn_cassini",
+      "mars_hubble",
+      "custom",
+      "picker"
+     ]
+    },
+    "mix": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 200,
+     "multipleOf": 1
+    }
+   },
+   "required": [
+    "image_id",
+    "revision"
+   ],
+   "additionalProperties": false,
+   "minProperties": 3
+  }
+ },
+ {
+  "name": "planetary09_mixer",
+  "description": "Change the selected mixer band, signed units. Use latest image_id and revision from details or last response.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "image_id": {
+     "type": "string"
+    },
+    "revision": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "band": {
+     "type": "string",
+     "enum": [
+      "red",
+      "orange",
+      "yellow",
+      "green",
+      "cyan",
+      "blue",
+      "magenta"
+     ]
+    },
+    "hue": {
+     "type": "integer",
+     "minimum": -100,
+     "maximum": 100,
+     "multipleOf": 1
+    },
+    "saturation": {
+     "type": "integer",
+     "minimum": -100,
+     "maximum": 100,
+     "multipleOf": 1
+    },
+    "brightness": {
+     "type": "integer",
+     "minimum": -100,
+     "maximum": 100,
+     "multipleOf": 1
+    }
+   },
+   "required": [
+    "image_id",
+    "revision",
+    "band"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "planetary09_curve",
+  "description": "Replace point list [x,y] in 0..1, ascending x (gap >=0.007); y nondecreasing except saturation where 0.5 is neutral. Omit points to reset channel. Use latest image_id and revision from details or last response.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "image_id": {
+     "type": "string"
+    },
+    "revision": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "channel": {
+     "type": "string",
+     "enum": [
+      "luminance",
+      "red",
+      "green",
+      "blue",
+      "chroma",
+      "saturation"
+     ]
+    },
+    "points": {
+     "type": "array",
+     "minItems": 2,
+     "maxItems": 16,
+     "items": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "items": {
+       "type": "number",
+       "minimum": 0,
+       "maximum": 1
+      }
+     }
+    }
+   },
+   "required": [
+    "image_id",
+    "revision",
+    "channel"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "planetary09_selection",
+  "description": "Manage current selective layer. Changing type clears its brush; use add for a new one. Use latest image_id and revision from details or last response.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "image_id": {
+     "type": "string"
+    },
+    "revision": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "action": {
+     "type": "string",
+     "enum": [
+      "add",
+      "remove",
+      "select",
+      "reset",
+      "clear_brush"
+     ]
+    },
+    "layer": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 2147483647,
+     "multipleOf": 1
+    },
+    "kind": {
+     "type": "string",
+     "enum": [
+      "automatic",
+      "manual"
+     ]
+    }
+   },
+   "required": [
+    "image_id",
+    "revision",
+    "action"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "planetary09_selective",
+  "description": "Edit current selection. Type change clears brush as in the app. Hue-based adjustments require a sample or luminance mode. Use latest image_id and revision from details or last response.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "image_id": {
+     "type": "string"
+    },
+    "revision": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "kind": {
+     "type": "string",
+     "enum": [
+      "automatic",
+      "manual"
+     ]
+    },
+    "enabled": {
+     "type": "boolean"
+    },
+    "luminance_only": {
+     "type": "boolean"
+    },
+    "invert": {
+     "type": "boolean"
+    },
+    "hue_range": {
+     "type": "integer",
+     "minimum": 4,
+     "maximum": 180,
+     "multipleOf": 1
+    },
+    "feather": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 100,
+     "multipleOf": 1
+    },
+    "min_luma": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 99,
+     "multipleOf": 1
+    },
+    "max_luma": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 100,
+     "multipleOf": 1
+    },
+    "hue_shift": {
+     "type": "integer",
+     "minimum": -60,
+     "maximum": 60,
+     "multipleOf": 1
+    },
+    "saturation": {
+     "type": "integer",
+     "minimum": -100,
+     "maximum": 100,
+     "multipleOf": 1
+    },
+    "brightness": {
+     "type": "integer",
+     "minimum": -100,
+     "maximum": 100,
+     "multipleOf": 1
+    },
+    "temperature": {
+     "type": "integer",
+     "minimum": -100,
+     "maximum": 100,
+     "multipleOf": 1
+    },
+    "tint": {
+     "type": "integer",
+     "minimum": -100,
+     "maximum": 100,
+     "multipleOf": 1
+    }
+   },
+   "required": [
+    "image_id",
+    "revision"
+   ],
+   "additionalProperties": false,
+   "minProperties": 3
+  }
+ },
+ {
+  "name": "planetary09_sample_color",
+  "description": "Sample current automatic selection at normalized viewer coordinates, top left origin, less than 1. Use latest image_id and revision from details or last response.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "image_id": {
+     "type": "string"
+    },
+    "revision": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "x": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 1
+    },
+    "y": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 1
+    }
+   },
+   "required": [
+    "image_id",
+    "revision",
+    "x",
+    "y"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "planetary09_brush",
+  "description": "One reversible continuous stroke [x,y] in normalized current viewer coordinates, top left origin. Manual paint/erase; automatic subtract/restore. Or settings only. Use latest image_id and revision from details or last response.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "image_id": {
+     "type": "string"
+    },
+    "revision": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "action": {
+     "type": "string",
+     "enum": [
+      "paint",
+      "erase",
+      "subtract",
+      "restore",
+      "settings"
+     ]
+    },
+    "points": {
+     "type": "array",
+     "minItems": 1,
+     "maxItems": 32,
+     "items": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "items": {
+       "type": "number",
+       "minimum": 0,
+       "maximum": 1
+      }
+     }
+    },
+    "size_px": {
+     "type": "integer",
+     "minimum": 4,
+     "maximum": 180,
+     "multipleOf": 1
+    },
+    "softness": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 100,
+     "multipleOf": 1
+    },
+    "opacity": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 100,
+     "multipleOf": 1
+    }
+   },
+   "required": [
+    "image_id",
+    "revision",
+    "action"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "planetary09_analyze_families",
+  "description": "Explicitly analyze or refresh the current processed disk using Color Families. Read updated family IDs. Use latest image_id and revision from details or last response.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "image_id": {
+     "type": "string"
+    },
+    "revision": {
+     "type": "integer",
+     "minimum": 0
+    }
+   },
+   "required": [
+    "image_id",
+    "revision"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "planetary09_families",
+  "description": "Change global Families Apply, Amount, Softness or Limb Correction %. Masks stay frozen. Use latest image_id and revision from details or last response.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "image_id": {
+     "type": "string"
+    },
+    "revision": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "apply": {
+     "type": "boolean"
+    },
+    "amount": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 100
+    },
+    "softness": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 100
+    },
+    "limb_correction": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 100
+    }
+   },
+   "required": [
+    "image_id",
+    "revision"
+   ],
+   "additionalProperties": false,
+   "minProperties": 3
+  }
+ },
+ {
+  "name": "planetary09_family",
+  "description": "Change one family by current 1-based number. Activates Apply. Hue degrees, saturation displayed percent. Use latest image_id and revision from details or last response.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "image_id": {
+     "type": "string"
+    },
+    "revision": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "family": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 7,
+     "multipleOf": 1
+    },
+    "hue": {
+     "type": "number",
+     "minimum": -180,
+     "maximum": 180
+    },
+    "saturation": {
+     "type": "number",
+     "minimum": -100,
+     "maximum": 200
+    }
+   },
+   "required": [
+    "image_id",
+    "revision",
+    "family"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "planetary09_levels",
+  "description": "Final Finish levels. Keep white-black >=1 percentage point. Use latest image_id and revision from details or last response.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "image_id": {
+     "type": "string"
+    },
+    "revision": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "black": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 99,
+     "multipleOf": 0.1
+    },
+    "white": {
+     "type": "number",
+     "minimum": 1,
+     "maximum": 100,
+     "multipleOf": 0.1
+    },
+    "gamma": {
+     "type": "number",
+     "minimum": 0.25,
+     "maximum": 4,
+     "multipleOf": 0.01
+    }
+   },
+   "required": [
+    "image_id",
+    "revision"
+   ],
+   "additionalProperties": false,
+   "minProperties": 3
+  }
+ },
+ {
+  "name": "planetary09_tone",
+  "description": "Final Finish Tone controls. Use latest image_id and revision from details or last response.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "image_id": {
+     "type": "string"
+    },
+    "revision": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "exposure_ev": {
+     "type": "number",
+     "minimum": -2,
+     "maximum": 2,
+     "multipleOf": 0.01
+    },
+    "contrast": {
+     "type": "number",
+     "minimum": -100,
+     "maximum": 100,
+     "multipleOf": 0.1
+    },
+    "highlights": {
+     "type": "number",
+     "minimum": -100,
+     "maximum": 100,
+     "multipleOf": 0.1
+    },
+    "shadows": {
+     "type": "number",
+     "minimum": -100,
+     "maximum": 100,
+     "multipleOf": 0.1
+    }
+   },
+   "required": [
+    "image_id",
+    "revision"
+   ],
+   "additionalProperties": false,
+   "minProperties": 3
+  }
+ },
+ {
+  "name": "planetary09_finish_color",
+  "description": "Final Finish color after Families. Use latest image_id and revision from details or last response.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "image_id": {
+     "type": "string"
+    },
+    "revision": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "saturation": {
+     "type": "number",
+     "minimum": -100,
+     "maximum": 100,
+     "multipleOf": 0.1
+    },
+    "temperature": {
+     "type": "number",
+     "minimum": -100,
+     "maximum": 100,
+     "multipleOf": 0.1
+    },
+    "tint": {
+     "type": "number",
+     "minimum": -100,
+     "maximum": 100,
+     "multipleOf": 0.1
+    }
+   },
+   "required": [
+    "image_id",
+    "revision"
+   ],
+   "additionalProperties": false,
+   "minProperties": 3
+  }
+ },
+ {
+  "name": "planetary09_auto_levels",
+  "description": "Run native Auto Levels on input to Final Finish. Resets black and white to 0 and 100. Use latest image_id and revision from details or last response.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "image_id": {
+     "type": "string"
+    },
+    "revision": {
+     "type": "integer",
+     "minimum": 0
+    }
+   },
+   "required": [
+    "image_id",
+    "revision"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "planetary09_pick_white",
+  "description": "Sample 7x7 Final Finish white balance at normalized viewer coordinates from top left, less than 1. Use latest image_id and revision from details or last response.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "image_id": {
+     "type": "string"
+    },
+    "revision": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "x": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 1
+    },
+    "y": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 1
+    }
+   },
+   "required": [
+    "image_id",
+    "revision",
+    "x",
+    "y"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "planetary09_histogram",
+  "description": "Read 256 output luminance bins used by Levels, before orientation. Use latest image_id and revision from details or last response.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "image_id": {
+     "type": "string"
+    },
+    "revision": {
+     "type": "integer",
+     "minimum": 0
+    }
+   },
+   "required": [
+    "image_id",
+    "revision"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "planetary09_color_reset",
+  "description": "Reset only specified color scope. families keeps masks. all_color clears family analysis, all selections and Final Levels/Tone/Color, never Details. Use latest image_id and revision from details or last response.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "image_id": {
+     "type": "string"
+    },
+    "revision": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "group": {
+     "type": "string",
+     "enum": [
+      "global_color",
+      "reference",
+      "mixer",
+      "curves",
+      "selection",
+      "selections",
+      "families",
+      "levels",
+      "tone",
+      "finish_color",
+      "last",
+      "all_color"
+     ]
+    }
+   },
+   "required": [
+    "image_id",
+    "revision",
+    "group"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "planetary09_color_undo",
+  "description": "Reverse last successful color edit on same revision only. Use latest image_id and revision from details or last response.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "image_id": {
+     "type": "string"
+    },
+    "revision": {
+     "type": "integer",
+     "minimum": 0
+    }
+   },
+   "required": [
+    "image_id",
+    "revision"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "planetary09_color_map",
+  "description": "Only with explicit consent to send PNG. Native temporary selective mask overlay or false-color Families map, not the current image. Use latest image_id and revision from details or last response.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "image_id": {
+     "type": "string"
+    },
+    "revision": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "view": {
+     "type": "string",
+     "enum": [
+      "selection",
+      "families"
+     ]
+    },
+    "share": {
+     "type": "string",
+     "enum": [
+      "send_png_to_client"
+     ]
+    }
+   },
+   "required": [
+    "image_id",
+    "revision",
+    "view",
+    "share"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "planetary09_rgb_align",
+  "description": "On current stack, relative to fixed green, X right Y down before rotation. Auto estimates from raw; manual requires all four absolute offsets in stack px, ±12, precision 0.01. No offsets for status, auto, reset. Use latest image_id and revision from details or last response.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "image_id": {
+     "type": "string"
+    },
+    "revision": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "action": {
+     "type": "string",
+     "enum": [
+      "status",
+      "auto",
+      "manual",
+      "reset"
+     ]
+    },
+    "red_x": {
+     "type": "number",
+     "minimum": -12,
+     "maximum": 12
+    },
+    "red_y": {
+     "type": "number",
+     "minimum": -12,
+     "maximum": 12
+    },
+    "blue_x": {
+     "type": "number",
+     "minimum": -12,
+     "maximum": 12
+    },
+    "blue_y": {
+     "type": "number",
+     "minimum": -12,
+     "maximum": 12
+    }
+   },
+   "required": [
+    "image_id",
+    "revision",
+    "action"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "planetary09_folders",
+  "description": "Show session grants. Only the user can authorize input and output on the PC via MCP Folders.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {},
+   "required": [],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "planetary09_files",
+  "description": "List one authorized input directory. Relative path, empty for root. Optional case insensitive filename substring and extension without dot. Use next as offset.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "path": {
+     "type": "string"
+    },
+    "name": {
+     "type": "string"
+    },
+    "extension": {
+     "type": "string"
+    },
+    "offset": {
+     "type": "integer",
+     "minimum": 0
+    }
+   },
+   "required": [],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "planetary09_open_path",
+  "description": "Import authorized SER, AVI or still image by relative input path. Poll status. Only with explicit confirmation replace an unedited input.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "path": {
+     "type": "string"
+    },
+    "replace": {
+     "type": "string",
+     "enum": [
+      "replace_unedited"
+     ]
+    }
+   },
+   "required": [
+    "path"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "planetary09_export_path",
+  "description": "Save to a NEW relative output path with .png, .tiff or .jpg. finished includes all current adjustments. raw_stack saves a video stack without edits. No overwrite. Use latest image_id and revision from details or last response.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "image_id": {
+     "type": "string"
+    },
+    "revision": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "path": {
+     "type": "string"
+    },
+    "kind": {
+     "type": "string",
+     "enum": [
+      "finished",
+      "raw_stack"
+     ]
+    }
+   },
+   "required": [
+    "image_id",
+    "revision",
+    "path",
+    "kind"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "planetary09_rotation",
+  "description": "Read status or set absolute clockwise degrees (-180 to 180, positive clockwise, native rounding to 0.01°). Supply angle_degrees only for set. Reset to zero or restore previous MCP angle. Orient BEFORE Dodge & Burn. Changed geometry suspends strokes until restored. Use latest image_id and revision from details or last response.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "image_id": {
+     "type": "string"
+    },
+    "revision": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "action": {
+     "type": "string",
+     "enum": [
+      "status",
+      "set",
+      "reset",
+      "previous"
+     ]
+    },
+    "angle_degrees": {
+     "type": "number",
+     "minimum": -180,
+     "maximum": 180
+    }
+   },
+   "required": [
+    "image_id",
+    "revision",
+    "action"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "planetary09_db_status",
+  "description": "Final Touch Dodge & Burn controls, canvas geometry and revision. No pixels.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {},
+   "required": [],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "planetary09_db_set",
+  "description": "Set brush controls for future strokes. Percent except image pixels. Mix and Oklab Burn compensation (chroma) apply to all strokes. Use latest image_id and revision from details or last response.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "image_id": {
+     "type": "string"
+    },
+    "revision": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "tool": {
+     "type": "string",
+     "enum": [
+      "dodge",
+      "burn",
+      "erase"
+     ]
+    },
+    "mode": {
+     "type": "string",
+     "enum": [
+      "free",
+      "mask",
+      "balanced"
+     ]
+    },
+    "radius_px": {
+     "type": "number",
+     "minimum": 1,
+     "maximum": 750
+    },
+    "opacity": {
+     "type": "number",
+     "minimum": 0.1,
+     "maximum": 12
+    },
+    "erase_opacity": {
+     "type": "number",
+     "minimum": 1,
+     "maximum": 100
+    },
+    "softness": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 100
+    },
+    "min_luma": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 100
+    },
+    "max_luma": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 100
+    },
+    "blur_px": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 60
+    },
+    "chroma": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 100
+    },
+    "mix": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 100
+    }
+   },
+   "required": [
+    "image_id",
+    "revision"
+   ],
+   "additionalProperties": false,
+   "minProperties": 3
+  }
+ },
+ {
+  "name": "planetary09_db_stroke",
+  "description": "Use selected tool. One dab or continuous path of [x,y] in current rotated/cropped result, top-left 0,0 to bottom-right 1,1. Use latest image_id and revision from details or last response.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "image_id": {
+     "type": "string"
+    },
+    "revision": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "points": {
+     "type": "array",
+     "minItems": 1,
+     "maxItems": 128,
+     "items": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "items": {
+       "type": "number",
+       "minimum": 0,
+       "maximum": 1
+      }
+     }
+    }
+   },
+   "required": [
+    "image_id",
+    "revision",
+    "points"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "planetary09_db_erase",
+  "description": "Select eraser and attenuate both contributions. One dab or continuous path of [x,y] in current rotated/cropped result, top-left 0,0 to bottom-right 1,1. Use latest image_id and revision from details or last response.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "image_id": {
+     "type": "string"
+    },
+    "revision": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "points": {
+     "type": "array",
+     "minItems": 1,
+     "maxItems": 128,
+     "items": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "items": {
+       "type": "number",
+       "minimum": 0,
+       "maximum": 1
+      }
+     }
+    }
+   },
+   "required": [
+    "image_id",
+    "revision",
+    "points"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "planetary09_db_undo",
+  "description": "Undo last stroke including eraser. Use latest image_id and revision from details or last response.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "image_id": {
+     "type": "string"
+    },
+    "revision": {
+     "type": "integer",
+     "minimum": 0
+    }
+   },
+   "required": [
+    "image_id",
+    "revision"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "planetary09_db_reset",
+  "description": "Reset Mix to 60 retaining strokes or explicitly clear all Dodge & Burn. Use latest image_id and revision from details or last response.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "image_id": {
+     "type": "string"
+    },
+    "revision": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "scope": {
+     "type": "string",
+     "enum": [
+      "mix",
+      "all"
+     ]
+    }
+   },
+   "required": [
+    "image_id",
+    "revision",
+    "scope"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "planetary09_db_preview",
+  "description": "Only with explicit consent to share RGB16 PNG up to 4 MP. Before = finished before Dodge & Burn. Use latest image_id and revision from details or last response.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "image_id": {
+     "type": "string"
+    },
+    "revision": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "view": {
+     "type": "string",
+     "enum": [
+      "before",
+      "mask",
+      "result"
+     ]
+    },
+    "share": {
+     "type": "string",
+     "enum": [
+      "send_png_to_client"
+     ]
+    }
+   },
+   "required": [
+    "image_id",
+    "revision",
+    "view",
+    "share"
+   ],
+   "additionalProperties": false
+  }
+ }
+]

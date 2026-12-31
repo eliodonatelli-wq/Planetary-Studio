@@ -1,6 +1,7 @@
 #pragma once
 #include "Denoise.hpp"
 #include "DeblurWeights.hpp"
+#include "LunarWeights.hpp"
 namespace planetary::finish {
 inline constexpr size_t deblurMaxPixels=8000000;
 inline bool allowDeblur(const stack::Result& r,const quality::Frame& disk){
@@ -8,13 +9,13 @@ inline bool allowDeblur(const stack::Result& r,const quality::Frame& disk){
         std::isfinite(disk.cx)&&std::isfinite(disk.cy)&&disk.rx>0&&disk.ry>0&&
         std::isfinite(disk.rx)&&std::isfinite(disk.ry);
 }
-inline stack::Result deblurBlock(const stack::Result& raw){
+inline stack::Result deblurBlock(const stack::Result& raw,bool lunar=false){
     using namespace deblur_weights;
     constexpr int tile=128;
     const int w=raw.w,h=raw.h,N=w*h;
     const int chans[]={1,20,20,20,20,1},dilation[]={1,2,2,1,1};
-    const float* ws[]={weight0,weight1,weight2,weight3,weight4};
-    const float* bs[]={bias0,bias1,bias2,bias3,bias4};
+    const float* ws[]={lunar?lunar_weights::weight0:weight0,lunar?lunar_weights::weight1:weight1,lunar?lunar_weights::weight2:weight2,lunar?lunar_weights::weight3:weight3,lunar?lunar_weights::weight4:weight4};
+    const float* bs[]={lunar?lunar_weights::bias0:bias0,lunar?lunar_weights::bias1:bias1,lunar?lunar_weights::bias2:bias2,lunar?lunar_weights::bias3:bias3,lunar?lunar_weights::bias4:bias4};
     std::vector<float> luma(N),row(N),src(N),dest,cols(tile*180);
     for(int i=0;i<N;++i){
         auto p=&raw.pixels[3*i];
@@ -61,12 +62,12 @@ inline stack::Result deblurBlock(const stack::Result& raw){
     }
     return out;
 }
-inline stack::Result neuralDeblur(const stack::Result& raw,const quality::Frame& disk){
+inline stack::Result neuralDeblur(const stack::Result& raw,const quality::Frame& disk,bool lunar=false){
     if(!allowDeblur(raw,disk))return raw;
     constexpr int block=384;
     // 4 pixels from the box high-pass and 1+2+2+1+1 from the CNN.
     constexpr int halo=11;
-    if(raw.w<=block&&raw.h<=block)return deblurBlock(raw);
+    if(raw.w<=block&&raw.h<=block)return deblurBlock(raw,lunar);
     auto out=raw;
     for(int y=0;y<raw.h;y+=block)for(int x=0;x<raw.w;x+=block){
         int w=std::min(block,raw.w-x),h=std::min(block,raw.h-y);
@@ -77,7 +78,7 @@ inline stack::Result neuralDeblur(const stack::Result& raw,const quality::Frame&
         for(int row=0;row<bh;row++)
             std::copy_n(raw.pixels.data()+(size_t(y0+row)*raw.w+x0)*3,bw*3,
                         input.pixels.data()+size_t(row)*bw*3);
-        auto filtered=deblurBlock(input);
+        auto filtered=deblurBlock(input,lunar);
         for(int row=0;row<h;row++)
             std::copy_n(filtered.pixels.data()+(size_t(y+row-y0)*bw+x-x0)*3,w*3,
                         out.pixels.data()+(size_t(y+row)*raw.w+x)*3);

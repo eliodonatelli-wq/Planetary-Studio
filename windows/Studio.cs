@@ -16,7 +16,7 @@ partial class Studio : Window {
     [DllImport("Engine.dll", ExactSpelling=true, CharSet=CharSet.Unicode)]
     static extern IntPtr video(string path,string temp);
     [DllImport("Engine.dll", ExactSpelling=true)]
-    static extern IntPtr process(int w,int h,ushort[] input,int[] settings,string lut,[Out]ushort[] output,float[] parameters,[Out]int[] dims,float[] layers,int count,byte[] masks,int length,int active,int view,[In,Out]double[] disk);
+    static extern IntPtr process(int w,int h,ushort[] input,int[] settings,string lut,[Out]ushort[] output,float[] parameters,[Out]int[] dims,float[] layers,int count,byte[] masks,int length,int active,int view,[In,Out]double[] disk,double[] opts=null);
     [DllImport("Engine.dll",ExactSpelling=true,CharSet=CharSet.Unicode)]
     static extern IntPtr readFits(string path,[In,Out]int[] dims,[Out]ushort[] pixels);
     static void Check(IntPtr error){
@@ -84,7 +84,7 @@ partial class Studio : Window {
             }
             return data;
         }
-        public State Clone(){return new State{layers=layers.Select(l=>l.Clone()).ToList(),active=active,tools=(float[])tools.Clone(),curves=Copy(curves),extra=(float[])extra.Clone(),values=(int[])values.Clone(),lut=lut};}
+        public State Clone(){return new State{opt=(double[])opt.Clone(),db=(double[])db.Clone(),paths=new List<double[]>(paths),family=family,regionKey=regionKey,layers=layers.Select(l=>l.Clone()).ToList(),active=active,tools=(float[])tools.Clone(),curves=Copy(curves),extra=(float[])extra.Clone(),values=(int[])values.Clone(),lut=lut};}
     }
     Frame raw;
     State current=new State();
@@ -107,7 +107,7 @@ partial class Studio : Window {
         return d.ShowDialog(this)==true?d.FileName:null;
     }
     Studio(){
-        Title="Planetary Studio   /   Windows x64 Build 16";
+        Title="Planetary Studio   /   Windows x64 19.6.1 · Test";
         Width=Math.Min(1280,SystemParameters.WorkArea.Width);Height=Math.Min(900,SystemParameters.WorkArea.Height);
         Background=new SolidColorBrush(Color.FromRgb(14,18,26));Foreground=Brushes.White;
         percent=Knob(1,100,50);pixfrac=Knob(25,100,78);strength=Knob(0,200,100);black=Knob(0,120,0);
@@ -135,6 +135,11 @@ partial class Studio : Window {
         }
         if(colorOnly.IsChecked==true)s.tools=(float[])current.tools.Clone();
         else foreach(int i in new[]{21,22,23,24,26,27,29})s.tools[i]=Math.Min(100,(int)(s.tools[i]*scale));
+        s.family=current.family;s.paths=current.paths.ToList();s.regionKey=current.regionKey;s.db=(double[])current.db.Clone();
+        Array.Copy(current.opt,20,s.opt,20,18);Array.Copy(current.opt,2,s.opt,2,4);s.opt[7]=current.opt[7];
+        if(colorOnly.IsChecked==true)Array.Copy(current.opt,s.opt,15);
+        else s.opt[6]=Math.Min(3200,s.opt[6]*scale);
+        for(int j=colorOnly.IsChecked==true?15:8;j<=17;j++){double v=Defaults19()[j];s.opt[j]=v+(s.opt[j]-v)*Math.Min(scale,1);}
         s.tools[33]=current.tools[33];s.tools[34]=current.tools[34];
         foreach(var l in s.layers)for(int j=12;j<=16;j++){
             float limit=j==12?180:1;l.v[j]=Math.Max(-limit,Math.Min(limit,l.v[j]*scale));
@@ -168,7 +173,7 @@ partial class Studio : Window {
         }
     }
     State Read(){
-        var s=current.Clone();if(editor!=null)editor.Merge(s);s.curves=Copy(graph.curves);ReadTools(s);
+        var s=current.Clone();if(editor!=null)editor.Merge(s);s.curves=Copy(graph.curves);ReadTools(s);Read19(s);
         for(int i=0;i<12;i++)s.values[i]=(int)sliders[i].Value;
         return s;
     }
@@ -176,7 +181,7 @@ partial class Studio : Window {
         syncing=true;
         for(int i=0;i<12;i++)sliders[i].Value=current.values[i];
         graph.curves=Copy(current.curves);graph.InvalidateVisual();
-        SyncTools();
+        SyncTools();Sync19();
         Plot();
         Reflect();syncing=false;
     }
@@ -204,7 +209,7 @@ partial class Studio : Window {
         if(f!=raw){undo.Clear();projectPath=null;CancelRegion();}
         if(f!=raw||remember)redo.Clear();
         if(f==raw&&remember)undo.Push(current);
-        raw=f;current=s;result=output;Sync();
+        if(f!=raw)imageID=Id();revision++;raw=f;current=s;result=output;Sync();
     }
     void Export(string path){
         if(raw==null)throw new Exception("Open an image first.");
@@ -223,7 +228,7 @@ partial class Studio : Window {
         if(project&&path.EndsWith(".psproj",StringComparison.OrdinalIgnoreCase)){SaveCommon(path);return;}
         using(var b=new BinaryWriter(File.Create(path))){
             State snapshot=project?current:current.Portable();
-            b.Write(project?"PSWIN6":"PPWIN5");
+            b.Write(project?"PSWIN7":"PPWIN6");b.Write(Json(new object[]{snapshot.opt,snapshot.db,snapshot.paths,snapshot.regionKey,snapshot.family}));
             snapshot.WriteLayers(b);
             if(project)b.Write(raw.count);
             foreach(float f in snapshot.Pack().Take(project?278:276))b.Write(f);
@@ -243,7 +248,9 @@ partial class Studio : Window {
             string prefix=project?"PSWIN":"PPWIN";
             if(b.BaseStream.Length>320000000)throw new Exception("Invalid length.");
             string format=b.ReadString();
-            bool effects=format==(project?"PSWIN6":"PPWIN5");
+            bool modern=format==(project?"PSWIN7":"PPWIN6");
+            if(modern){var ext=Serializer().Deserialize<object[]>(b.ReadString());s.Restore19(ext,project);}
+            bool effects=modern||format==(project?"PSWIN6":"PPWIN5");
             if(effects||format==(project?"PSWIN5":"PPWIN4")){
                 s.ReadLayers(b,project);
                 format=project?"PSWIN4":"PPWIN3";
@@ -398,7 +405,7 @@ partial class Studio : Window {
             var app=new Application();
             var win=new Studio();win.testing=test;
             if(test)win.ContentRendered+=async delegate{
-                try{await win.Smoke();app.Shutdown(0);}
+                try{await win.Smoke();await win.Verify19();app.Shutdown(0);}
                 catch(Exception e){File.AppendAllText("smoke.log",e.ToString());app.Shutdown(1);}
             };
             return app.Run(win);

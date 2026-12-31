@@ -164,7 +164,9 @@ partial class Studio {
                 left=Math.Min(frame.w-1,Math.Floor((double)a[6]*frame.w+.5));
                 top=Math.Min(frame.h-1,Math.Floor((double)a[7]*frame.h+.5));
             }
-            return new Point((left+(a[10]!=0?w-p.X:p.X))/frame.w,(top+(a[11]!=0?h-p.Y:p.Y))/frame.h);
+            double u=p.X-w*.5,v=p.Y-h*.5,ang=state.opt[7]*Math.PI/180;
+            double cw=a[8]>a[6]?Math.Floor(a[8]*frame.w+.5)-left:frame.w,ch=a[9]>a[7]?Math.Floor(a[9]*frame.h+.5)-top:frame.h;
+            return new Point((left+cw*.5+(a[10]!=0?-1:1)*(Math.Cos(ang)*u+Math.Sin(ang)*v))/frame.w,(top+ch*.5+(a[11]!=0?-1:1)*(-Math.Sin(ang)*u+Math.Cos(ang)*v))/frame.h);
         }
         public void Pointer(){CursorAt(Mouse.GetPosition(stage));}
         void CursorAt(Point p){

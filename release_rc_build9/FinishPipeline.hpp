@@ -32,9 +32,10 @@ struct Settings {
     float mediumNoise=0.f,coarseNoise=0.f;
     std::vector<SelectiveColor> selections{};
     size_t selectedColor=0;
+    int syntheticModel=0;
     DenoiseMode denoiseMode=DenoiseMode::Off;
     int denoiseAmount=0;
-    int aiDeconvolution=0;
+    int aiDeconvolution=0; bool lunarDeblur=false;
     std::shared_ptr<const colorref::Look> colorReference;
     int colorReferencePercent=0;
     bool gaussianBands=false;
@@ -85,6 +86,7 @@ class Pipeline {
     std::optional<stack::Result> referenceImage;
     std::unique_ptr<Pipeline> referencePipeline;
 
+    int syntheticActive=0;
     std::unique_ptr<Wiener> wiener;
     std::optional<stack::Result> deconvolved, blended;
     int cachedRadius=-1,cachedMaps=-1,cachedMapMix=-1,cachedBlendMix=-1;
@@ -97,7 +99,7 @@ class Pipeline {
             if(mode!=DenoiseMode::Off){
                 const bool ai=mode==DenoiseMode::Neural;
                 auto& full=ai?denoise.ai:denoise.nlm;
-                if(!full)full=ai?neuralDenoise(raw):classicalDenoise(raw);
+                if(!full)full=ai?neuralDenoise(raw,syntheticActive):classicalDenoise(raw);
                 if(amount<100){
                     if(!denoise.mix)denoise.mix=raw;
                     for(size_t i=0;i<raw.pixels.size();++i)
@@ -115,9 +117,11 @@ class Pipeline {
         std::optional<stack::Result> full,mix,ai,nlm,out;
         int strength=-1,amount=-1;
         DenoiseMode mode=DenoiseMode::Off;
+        bool lunar=false;
     } deblur;
-    const stack::Result& aiInput(int strength,DenoiseMode mode,int amount){
-        if(!deblur.full)deblur.full=neuralDeblur(raw,disk);
+    const stack::Result& aiInput(int strength,DenoiseMode mode,int amount,bool lunar){
+        if(deblur.lunar!=lunar){deblur={};deblur.lunar=lunar;cachedMaps=-1;}
+        if(!deblur.full)deblur.full=neuralDeblur(raw,disk,lunar);
         if(strength!=deblur.strength){
             deblur.ai.reset();deblur.nlm.reset();deblur.out.reset();deblur.strength=strength;
             if(strength!=100){
@@ -135,7 +139,7 @@ class Pipeline {
         deblur.mode=mode;deblur.amount=amount;
         if(mode==DenoiseMode::Off)return base;
         auto& full=mode==DenoiseMode::Neural?deblur.ai:deblur.nlm;
-        if(!full)full=mode==DenoiseMode::Neural?neuralDenoise(base):classicalDenoise(base);
+        if(!full)full=mode==DenoiseMode::Neural?neuralDenoise(base,syntheticActive):classicalDenoise(base);
         if(amount==100)return *full;
         if(!deblur.out){
             deblur.out=base;
@@ -197,6 +201,13 @@ public:
             return referencePipeline->render(std::move(t),mode);
         }
         const BlackPoint black(t.blackPoint);
+        if(t.syntheticModel!=syntheticActive){
+            syntheticActive=t.syntheticModel;
+            denoise.ai.reset();denoise.mix.reset();denoise.amount=-1;
+            deblur.ai.reset();deblur.out.reset();deblur.amount=-1;
+            beforeSharpen.reset();cachedMaps=-1;
+            wiener.reset();deconvolved.reset();blended.reset();cachedRadius=cachedBlendMix=-1;
+        }
         const bool finishing=t.finishAmount>0&&mode==ColorView::Normal;
         stack::Result out;
         std::optional<Settings> key;
@@ -216,7 +227,7 @@ public:
             const int mapRadius=strength>0?-2:radius;
             const int mapMix=strength>0?strength:radius>0?mix:0;
             const bool deconvActive=strength>0||radius>0;
-            const auto& base=strength>0?aiInput(strength,t.denoiseMode,t.denoiseAmount):input(radius,mix,t.denoiseMode,t.denoiseAmount);
+            const auto& base=strength>0?aiInput(strength,t.denoiseMode,t.denoiseAmount,t.lunarDeblur):input(radius,mix,t.denoiseMode,t.denoiseAmount);
             const auto& unsharpened=strength>0||denoise.mode==DenoiseMode::Off?raw:(denoise.amount<100?*denoise.mix:(denoise.mode==DenoiseMode::Neural?*denoise.ai:*denoise.nlm));
             out=base;
             const bool sharpening=(t.contrast!=0||t.fine!=0||t.medium!=0||t.fineNoise!=0||t.mediumNoise!=0||(t.gaussianBands&&t.coarseNoise!=0));

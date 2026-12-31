@@ -26,6 +26,16 @@ template<class F> const char* checked(F f){
     catch(const std::exception&e){message=e.what();return message.c_str();}
 }
 #include "SelectionBridge.hpp"
+#include "Damage.hpp"
+#include "Dose.hpp"
+#include "RGB08.hpp"
+#include "Last.hpp"
+#include <climits>
+#include "Rotate.hpp"
+#include "DB.hpp"
+#include "Families.hpp"
+static std::atomic_bool canceled{false};
+API void cancelStack(int x){canceled=x!=0;}
 // Decode the selected capture frame with the same sample and mosaic rules as Stack.hpp.
 API const char* previewFrame(const wchar_t*path,int bayer,int index,int w,int h,uint16_t*out){
     return checked([&]{
@@ -76,7 +86,8 @@ API const char* analyze(const wchar_t*path,int percent,int*info,uint16_t*out,flo
                 rank.push_back({unsigned(a[0]),quality::Flag::valid,a[1],a[2],a[3],a[4],a[5]});
             }
         }else for(unsigned i=0;i<m.frame_count;i++){
-            reader.read_frame(i,buf);
+            try{reader.read_frame(i,buf);}catch(const std::runtime_error&){if(order)order[i]=-1;continue;}
+            if(damage::broken(m,buf)){if(order)order[i]=-2;continue;}
             auto f=q(i,buf);
             if(f.flag==quality::Flag::valid)rank.push_back(f);
         }
@@ -92,10 +103,10 @@ API const char* analyze(const wchar_t*path,int percent,int*info,uint16_t*out,flo
         }
         size_t count=percent<0?size_t(-int64_t(percent)):std::max<size_t>(1,rank.size()*percent/100);
         if(surface&&percent==0)throw std::runtime_error("Select a lunar frame percentage.");
-        if(percent==0)count=autopick::run(reader,rank,std::atomic_bool(false),[](auto,auto){}).choice.count;
+        if(percent==0)count=autopick::run(reader,rank,canceled,[](auto,auto){}).choice.count;
         for(int i=0;i<256;i++)scores[i]=float(rank[i*(rank.size()-1)/255].score/std::max(1e-20,rank.front().score));
         if(order){info[3]=int(rank.size());info[2]=int(std::min(count,rank.size()));return;}
-        auto r=stack::run(reader,rank,count,std::atomic_bool(false),[](auto,auto){},local!=0,scale,fraction,surface!=0);
+        auto r=stack::run(reader,rank,count,canceled,[](auto,auto){},local!=0,scale,fraction,surface!=0);
         std::copy(r.pixels.begin(),r.pixels.end(),out);
         info[5]=int(m.channels);info[6]=int(m.color);info[2]=int(r.count);info[3]=rank.size();info[4]=m.frame_count;
     });
@@ -103,7 +114,7 @@ API const char* analyze(const wchar_t*path,int percent,int*info,uint16_t*out,flo
 #include <map>
 // RC13 StillImage.inc primary FITS decoder, with a wide path and Windows frame budget.
 static void decodeStillFITS(const wchar_t *path,int* dimensions,uint16_t* pixels){
-    std::ifstream in(path,std::ios::binary);
+    std::ifstream in(std::filesystem::path(path),std::ios::binary);
     if(!in)throw std::runtime_error("Cannot read FITS.");
     std::map<std::string,std::string> cards;char row[80];size_t offset=0;bool end=false;
     while(offset<1024*1024&&in.read(row,sizeof row)){
@@ -210,7 +221,7 @@ std::mutex cacheMutex;
 RenderCache cache;
 }
 API const char* process(int w,int h,uint16_t*in,int*v,const char*lut,uint16_t*out,const float*params=nullptr,int*dims=nullptr,
-    const float* layers=nullptr,int count=0,const uint8_t* masks=nullptr,int length=0,int active=0,int view=0,double* geometry=nullptr){
+    const float* layers=nullptr,int count=0,const uint8_t* masks=nullptr,int length=0,int active=0,int view=0,double* geometry=nullptr,double* opts=nullptr){
     return checked([&]{
         stack::Result raw{w,h,1,{in,in+size_t(w)*h*3}};
         quality::Frame disk{};
@@ -241,7 +252,13 @@ API const char* process(int w,int h,uint16_t*in,int*v,const char*lut,uint16_t*ou
             }
         }
         s.gaussianBands=true;s.fine=v[0]*.01f;s.medium=v[1]*.01f;s.contrast=v[2]*.01f;
-        s.aiDeconvolution=v[3];s.radiusTenths=v[4];
+        s.aiDeconvolution=v[3];
+        if(opts){
+          s.lunarDeblur=opts[0]!=0;s.syntheticModel=int(opts[1]);
+          if(s.lunarDeblur)s.aiDeconvolution=int(lround(dose::lunar(v[3])));
+          rgb08::Shift shift{opts[2],opts[3],opts[4],opts[5]};
+          if(shift!=rgb08::Shift{}&&!rgb08::mono(raw))raw=rgb08::apply(raw,shift);
+        }s.radiusTenths=v[4];
         s.denoiseMode=v[5]?finish::DenoiseMode::Neural:finish::DenoiseMode::Classical;
         s.denoiseAmount=v[5]+v[6];
         s.temperature=v[7]*.01f;s.tint=v[8]*.01f;s.saturation=v[9]*.01f;s.vibrance=v[10]*.01f;
@@ -311,7 +328,7 @@ API const char* process(int w,int h,uint16_t*in,int*v,const char*lut,uint16_t*ou
         catch(...) { cache.pipeline.reset(); throw; }
         if(params&&dims){
             auto a=params+243;
-            r=stack::oriented(std::move(r),{},a[10]!=0,a[11]!=0);
+            if(!opts)r=stack::oriented(std::move(r),{},a[10]!=0,a[11]!=0);
             dims[0]=r.w;dims[1]=r.h;
         }
         std::copy(r.pixels.begin(),r.pixels.end(),out);
@@ -384,3 +401,43 @@ API const char* video(const wchar_t*path,const wchar_t*temp){
     });
 }
 #endif
+API const char* autoRGB(int w,int h,uint16_t*in,float scale,double*out){
+ return checked([&]{stack::Result r{w,h,1,{in,in+size_t(w)*h*3}};r.scale=scale;auto a=rgb08::estimate(r);std::copy(a.begin(),a.end(),out);});
+}
+API const char* touch(int*d,uint16_t*in,uint16_t*out,int capacity,double*opt,uint8_t*mask,int len,double*controls,double*strokes,int size,int mode,double*stats){
+ return checked([&]{
+  stack::Result r{d[0],d[1],1,{in,in+size_t(d[0])*d[1]*3}};
+  r=cloud(std::move(r),mask,len,opt+20);
+  last::Params t;std::copy_n(opt+8,10,t.begin());
+  if(mode==3||mode==4||mode==5){
+    auto hist=last::histogram(r);
+    if(mode==3){std::copy(hist.begin(),hist.end(),stats);return;}
+    if(mode==4?!last::automatic(hist,t):!last::white(r,int(stats[0]),int(stats[1]),t))throw std::runtime_error("Insufficient signal");
+    std::copy(t.begin(),t.end(),stats);return;
+  }
+  if(t[0]>=t[1])throw std::runtime_error("Black must be below white");
+  last::apply(r,t);
+  r=turn::apply(stack::oriented(std::move(r),{},opt[18]!=0,opt[19]!=0),opt[7]);
+  if(size_t(capacity)<r.pixels.size())throw std::runtime_error("Rotated canvas too large");
+  if(mode!=1&&(size||mode==2)){
+   db11::Photo photo;photo.init(r);
+   auto config=[](const double*v){return db11::Settings{v[0]!=2&&v[1]!=0,v[1]==2,v[6]/100,v[7]/100,v[5]/100,int(v[8])};};
+   for(int off=0;off<size;){
+    const auto *v=strokes+off;
+    if(size-off<12||!(v[11]>=1&&v[11]<=4096)||v[11]*2+12>size-off||!(v[0]>=0&&v[0]<=2)||!(v[2]>=1&&v[2]<=750))throw std::runtime_error("Invalid brush");
+    int side=int(v[0]);double x=0,y=0;
+    for(int i=0;i<int(v[11]);i++){
+     double u=v[12+i*2]*r.w-.5,b=v[13+i*2]*r.h-.5;
+     if(!i){x=u;y=b;}
+     int n=std::max(1,int(ceil(hypot(u-x,b-y)/(.18*v[2]))));
+     for(int j=1;j<=n;j++)photo.stamp({x+(u-x)*j/n,y+(b-y)*j/n,v[2],v[side==2?4:3]/100},side,config(v));
+     x=u;y=b;
+    }
+    photo.commit(side);off+=12+int(v[11])*2;
+   }
+   if(mode==2)photo.select(config(controls),int(controls[0]));
+   photo.finish(r,controls[9]/100,controls[10]/100,-1,mode==2);
+  }
+  d[0]=r.w;d[1]=r.h;std::copy(r.pixels.begin(),r.pixels.end(),out);
+ });
+}

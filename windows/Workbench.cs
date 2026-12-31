@@ -205,12 +205,12 @@ partial class Studio {
             var p=e.GetPosition(this);panX+=p.X-anchor.X;panY+=p.Y-anchor.Y;anchor=p;Reframe();
         }};
         viewport.MouseUp+=delegate{if(viewport.IsMouseCaptured)viewport.ReleaseMouseCapture();};
-        return Row(28,"* 48 38 60 40 40",Menus(),Btn("Fit",()=>Zoom(0)),Btn("−",()=>Wheel(-1,new Point(viewport.ActualWidth/2,viewport.ActualHeight/2))),Btn("100%",()=>Zoom(1)),Btn("2×",()=>Zoom(2)),Btn("4×",()=>Zoom(4)));
+        return Row(28,"* 106 48 38 60 40 40",Menus(),connect=Btn("MCP OFF",Toggle,"#96252B"),Btn("Fit",()=>Zoom(0)),Btn("−",()=>Wheel(-1,new Point(viewport.ActualWidth/2,viewport.ActualHeight/2))),Btn("100%",()=>Zoom(1)),Btn("2×",()=>Zoom(2)),Btn("4×",()=>Zoom(4)));
     }
     Menu Menus(){
         var menu=new Menu{Background=slate,Foreground=white};
         var file=new MenuItem{Header="_File"};var edit=new MenuItem{Header="_Edit"};var view=new MenuItem{Header="_View"};
-        menu.Items.Add(file);menu.Items.Add(edit);menu.Items.Add(view);
+        menu.Items.Add(file);menu.Items.Add(edit);menu.Items.Add(view);AddMCP(menu);
         MenuAction(file,"Open Project…",async delegate{string p=Pick("Planetary Studio|*.psproj;*.pswin",false);if(p!=null){await Load(p,true);if(p.EndsWith(".pswin",StringComparison.OrdinalIgnoreCase)){Forget();Reflect();projectPath=null;}else projectPath=p;}},"Ctrl+O");
         MenuAction(file,"Import…",ImportDialog,"Ctrl+Shift+O");
         MenuAction(file,"Save Project…",()=>SaveProject(false),"Ctrl+S");
@@ -240,7 +240,7 @@ partial class Studio {
         cropButton=Btn("Crop…",()=>BeginRegion(false));
         resetCrop=Do("Reset Crop",()=>ClearRegion(false));
         applyCrop=Do("Apply Crop",FinishRegion);applyCrop.Visibility=Visibility.Collapsed;
-        var strip=Card(Row(26,"104 106 93 96 65 65 86 83 * 168",showFrame,before,cropButton,resetCrop,flipX,flipY,Btn("Presets…",()=>Float("Processing Presets")),Do("Reset All",()=>Render(raw,new State(),true)),applyCrop,Do("Export Image…",()=>Output(false),"#284E62")));
+        var strip=Card(Row(26,"94 99 72 76 90 65 65 86 83 * 160",showFrame,before,cropButton,Btn("Rotate…",()=>Float("Rotate")),resetCrop,flipX,flipY,Btn("Presets…",()=>Float("Processing Presets")),Do("Reset All",()=>Render(raw,new State(),true)),applyCrop,Do("Export Image…",()=>Output(false),"#284E62")));
         strip.Margin=new Thickness(16,4,16,9);lower.Children.Add(strip);
         var cards=new UniformGrid{Columns=4,Rows=1,Height=342,Margin=new Thickness(10,0,10,0)};lower.Children.Add(cards);
         var a=Box("Input & Stack",bayer);var q=Box("Quality & Selection");var d=Box("Detail");var c=Box("Color");
@@ -248,10 +248,10 @@ partial class Studio {
         a.Children.Add(Row(30,"*",Do("Import…",ImportDialog)));
         a.Children.Add(Row(26,"*",filename));a.Children.Add(Row(23,"*",frameIndex));
         a.Children.Add(Row(30,"40 40 65 *",Btn("←",()=>frameIndex.Value--),Btn("→",()=>frameIndex.Value++),frameBox,total));
-        a.Children.Add(Head("STACK"));a.Children.Add(Row(20,"* 106",Txt("ALIGNMENT",11,mint),Txt("STACK SCALE",11,mint)));
+        a.Children.Add(Row(25,"*",Seg(startMode)));a.Children.Add(Row(20,"* 106",Txt("ALIGNMENT",11,mint),Txt("STACK SCALE",11,mint)));
         drizzle.ItemsSource=new[]{"1× (Native)","1.5× Drizzle","2× Drizzle"};drizzle.SelectedIndex=0;
         a.Children.Add(Row(27,"* 106",align,drizzle));var px=Line("Pixfrac",pixfrac,v=>(v/100).ToString("0.00"));px.Visibility=Visibility.Hidden;a.Children.Add(px);
-        a.Children.Add(Row(54,"*",status));status.FontSize=11;status.TextTrimming=TextTrimming.CharacterEllipsis;
+        a.Children.Add(Row(47,"*",status));status.FontSize=11;status.TextTrimming=TextTrimming.CharacterEllipsis;
         stackButton=Do("Calculate Stack",CalculateStack,"#276A49");saveStack=Do("Save Stack…",()=>Output(true));
         a.Children.Add(Row(32,"118 *",stackButton,saveStack));
         frameIndex.ValueChanged+=delegate{if(seq!=null&&!syncing)try{ShowIndex();}catch(Exception ex){status.Text=ex.Message;}};
@@ -263,28 +263,28 @@ partial class Studio {
         q.Children.Add(Row(20,"* *",Txt("Sharpest",11),soft));q.Children.Add(Head("Keep the best frames"));
         q.Children.Add(Row(29,"* 60",percent,keepBox));q.Children.Add(Row(22,"*",fractionText));
         var auto=Do("Auto",async delegate{if(seq!=null){int n=await Task.Run(()=>seq.Rank(true));percent.Value=100.0*n/seq.first.valid;Info();}});
-        q.Children.Add(Row(34,"96 *",auto,new Border()));q.Children.Add(Row(49,"*",Txt("Auto selects how many frames to keep.",11)));
+        q.Children.Add(Row(34,"96 *",auto,Btn("RGB Align…",()=>Float("RGB Align"))));q.Children.Add(Row(49,"*",skipped=Txt("Auto selects how many frames to keep.",11)));
         q.Children.Add(Row(32,"*",Seg(target)));
         percent.ValueChanged+=delegate{Info();};
-        target.SelectionChanged+=delegate{auto.IsEnabled=align.IsEnabled=target.SelectedIndex==0;if(!align.IsEnabled)align.SelectedIndex=0;Reanalyze();};
+        target.SelectionChanged+=delegate{auto.IsEnabled=align.IsEnabled=target.SelectedIndex==0;if(!align.IsEnabled){align.SelectedIndex=0;drizzle.SelectedIndex=0;startMode.SelectedIndex=0;}startMode.IsEnabled=align.IsEnabled;Reanalyze();};
         bayer.SelectionChanged+=delegate{Reanalyze();};
         d.Children.Add(Row(24,"* 100",Txt("DECONVOLUTION",11,mint),Seg(method)));
         radiusRow=Line("Blur Radius",sliders[4],v=>v==0?"Off":(v/10).ToString("0.0"));
-        mixRow=Line("Mix",control[27],null,36);aiRow=Line("AI Amount",sliders[3],v=>(v/32).ToString("0")+"%");aiRow.Visibility=Visibility.Collapsed;
-        d.Children.Add(radiusRow);d.Children.Add(mixRow);d.Children.Add(aiRow);
-        method.SelectionChanged+=delegate{bool ai=method.SelectedIndex==1;aiRow.Visibility=ai?Visibility.Visible:Visibility.Collapsed;mixRow.Visibility=radiusRow.Visibility=ai?Visibility.Collapsed:Visibility.Visible;if(!syncing)sliders[ai?4:3].Value=0;};
+        mixRow=Line("Mix",control[27],null,36);aiRow=Line("AI Amount",sliders[3],v=>(v/32).ToString("0.0")+"%");aiRow.Visibility=Visibility.Collapsed;
+        d.Children.Add(radiusRow);d.Children.Add(mixRow);var subjects=Row(24,"*",Seg(subject));subjects.Visibility=Visibility.Collapsed;d.Children.Add(subjects);d.Children.Add(aiRow);
+        method.SelectionChanged+=delegate{bool ai=method.SelectedIndex==1;subjects.Visibility=aiRow.Visibility=ai?Visibility.Visible:Visibility.Collapsed;mixRow.Visibility=radiusRow.Visibility=ai?Visibility.Collapsed:Visibility.Visible;if(!syncing)sliders[ai?4:3].Value=0;};
         d.Children.Add(Head("CONTRAST AND WAVELETS"));detail=Btn("Detail Bands…",()=>Float("Detail Bands"));d.Children.Add(Row(28,"* 150",new Border(),detail));
         applyMask=Do("Apply",FinishRegion);clearMask=Do("Clear",()=>ClearRegion(true));d.Children.Add(Head("DETAIL MASK · OPTIONAL"));d.Children.Add(Row(26,"96 60 58",Btn("Mask…",()=>BeginRegion(true)),applyMask,clearMask));
         d.Children.Add(Line("Rotation",control[4],v=>v+"°"));d.Children.Add(Line("Mask Feather",control[5]));d.Children.Add(Line("Limb Protection",control[26],null,104));
         d.Children.Add(Row(26,"*",Btn("Denoise Lab…",()=>Float("Denoise Lab"))));d.Children.Add(Row(26,"*",finalFinish=Btn("Final Finish…",()=>Float("Final Finish"))));
-        c.Children.Add(Head("COLOR REFERENCE"));c.Children.Add(Row(25,"*",reference));c.Children.Add(Line("",sliders[11],null,0));
+        c.Children.Add(Row(24,"* 103",Head("COLOR REFERENCE"),Btn("Families…",()=>Float("Color Families"))));c.Children.Add(Row(25,"*",reference));c.Children.Add(Line("",sliders[11],null,0));
         c.Children.Add(Head("WHITE BALANCE"));Func<double,string> signed=v=>v.ToString("+0;-0;+0");
         c.Children.Add(Line("Temperature",sliders[7],signed));c.Children.Add(Line("Tint",sliders[8],signed));c.Children.Add(new Border{Height=9});
         c.Children.Add(Head("COLOR INTENSITY"));c.Children.Add(Line("Saturation",sliders[9],signed));c.Children.Add(Line("Vibrance",sliders[10]));c.Children.Add(new Border{Height=6});
         c.Children.Add(Head("TONAL RANGE"));c.Children.Add(Line("Black Point",black,v=>v==0?"Off":(v/10).ToString("0.00")+"%"));
         c.Children.Add(Row(28,"57 105 59",Btn("Mixer",()=>Float("Color Mixer")),Btn("Selective Color",()=>OpenSelective()),Btn("Curves",()=>Float("Curves"))));
         reference.SelectionChanged+=delegate{if(!syncing)Execute(ChangeReference);};
-        BuildPalettes();
+        BuildPalettes();Panels19();Closed+=delegate{StopServer();};
         foreach(var s in sliders.Concat(control).Concat(mixer).Concat(new[]{black}).Where(x=>x!=null)){
             var knob=s;double initial=s.Value;s.IsMoveToPointEnabled=true;
             s.PreviewMouseDoubleClick+=delegate(object sender,MouseButtonEventArgs e){knob.Value=initial;e.Handled=true;};

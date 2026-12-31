@@ -158,9 +158,9 @@ partial class Studio {
             if(l.alpha!=null)row["brush"]=new D{{"w",raw.w},{"h",raw.h},{"a",l.alpha}};
             layers.Add(row);
         }
-        p["selections"]=layers;
+        p["selections"]=layers;Save19(p,sl,s);
         var doc=raw.metadata==null?new D():new D(raw.metadata);
-        doc["format"]="Planetary Studio Project";doc["version"]=2;doc["width"]=raw.w;doc["height"]=raw.h;
+        Local19(doc,s);doc["rgb08"]=RGB(s);doc["format"]="Planetary Studio Project";doc["version"]=2;doc["width"]=raw.w;doc["height"]=raw.h;
         doc["frames"]=raw.count;doc["rawRGB16"]=Bytes(raw.pixels);doc["processing"]=p;doc["zoom"]=zoom;doc["after"]=preview.Source==rendered;
         if(!doc.ContainsKey("disk"))doc["disk"]=raw.disk;
         if(!doc.ContainsKey("scale"))doc["scale"]=seq==null?1:raw.w/(double)seq.first.w;
@@ -186,7 +186,7 @@ partial class Studio {
         Buffer.BlockCopy(data,0,frame.pixels,0,data.Length);
         var p=(D)doc["processing"];var sl=(D)p["sliders"];var s=new State();var t=s.tools;
         for(int i=0;i<12;i++)s.values[i]=Math.Max(Min(i),Math.Min(max[i],checked((int)Math.Round(Num(sl,valuesKeys[i],i==11?100:0)))));
-        s.values[Num(p,"deconv")==1?4:3]=0;
+        s.values[Num(p,"deconv")==1?4:3]=0;Load19(p,sl,s,doc);
         if(Num(p,"denoise")!=2)s.values[5]=0;if(Num(p,"denoise")!=1)s.values[6]=0;
         for(int i=0;i<7;i++)t[21+i]=(float)Num(sl,toolsKeys[i],i==6?100:0);
         for(int i=0;i<effectsKeys.Length;i++){
@@ -226,7 +226,7 @@ partial class Studio {
         if(frame.disk.Length!=4||frame.disk.Any(x=>double.IsNaN(x)||Math.Abs(x)>320000)||frame.disk[2]<0||frame.disk[3]<0)throw new InvalidDataException("Invalid disk");
         doc.Remove("rawRGB16");doc.Remove("processing");frame.metadata=doc;
         double z=Math.Max(0,Math.Min(16,Num(doc,"zoom")));
-        await Render(frame,s,false);Forget();Reflect();Zoom(z);
+        LoadDB(doc,s,frame);await Render(frame,s,false);Forget();Reflect();Zoom(z);
         await RestoreSource(path,doc,frame);
 
         if(Num(doc,"after",1)==0){preview.Source=frame.Bitmap(frame.pixels);before.Content="Show After";}

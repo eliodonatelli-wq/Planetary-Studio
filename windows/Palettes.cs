@@ -68,10 +68,10 @@ partial class Studio {
         Register("Detail Bands",450,bands);
         denoise=Options("Off","Non-Local Means","AI");
         denoise.SelectionChanged+=delegate{if(syncing)return;if(denoise.SelectedIndex!=1)sliders[6].Value=0;if(denoise.SelectedIndex!=2)sliders[5].Value=0;};
-        Register("Denoise Lab",374,Col(Row(40,"*",Seg(denoise)),Band("Non-Local Means Amount",sliders[6],v=>v+"%"),Band("AI Amount",sliders[5],v=>v+"%"),Row(40,"*",Txt("One filter at a time, before Detail Bands.",11))));
+        Register("Denoise Lab",374,Col(Row(40,"*",Seg(denoise)),Row(32,"*",Seg(profile)),Band("Non-Local Means Amount",sliders[6],v=>v+"%"),Band("AI Amount",sliders[5],v=>v+"%"),Row(40,"*",Txt("One filter at a time, before Detail Bands.",11))));
         Register("Final Finish",374,Col(Row(26,"*",Txt("FINAL SHARPEN",12,mint)),Band("Amount",control[24],v=>v+"%"),Band("Masking",control[25],v=>v+"%"),Row(26,"*",Txt("ORTON EFFECT",12,mint)),
             Band("Intensity",control[33],v=>v+"%"),Band("Radius",control[34],v=>v+" px"),
-            Row(32,"*",Txt("Soft luminous finish. Intensity 0 bypasses it.",11))));
+            Row(32,"* *",Btn("Levels · Tone · Color",()=>Float("Levels · Tone · Color")),Btn("Dodge & Burn…",()=>Float("Dodge & Burn")))));
         Gallery();
     }
     Button Step(int i,int dir){return Btn(dir<0?"−":"+",()=>control[18+i].Value+=dir);}

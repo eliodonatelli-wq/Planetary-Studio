@@ -9,7 +9,14 @@ if ($LASTEXITCODE) {throw 'Compare'}
 .\compare.exe
 if ($LASTEXITCODE) {throw 'Filter comparison'}
 $fx = "$env:windir\Microsoft.NET\Framework64\v4.0.30319"
-& "$fx\csc.exe" /nologo /target:winexe /platform:x64 /out:package\PlanetaryStudio.exe /r:"$fx\WPF\PresentationFramework.dll" /r:"$fx\WPF\PresentationCore.dll" /r:"$fx\WPF\WindowsBase.dll" /r:System.Xaml.dll windows\Studio.cs windows\Curves.cs windows\Factory.cs windows\Tools.cs windows\Layers.cs windows\Editor.cs windows\Smoke13.cs windows\Workbench.cs windows\CaptureSource.cs windows\Palettes.cs windows\Project.cs
+& "$fx\csc.exe" /nologo /target:winexe /platform:x64 /out:package\PlanetaryStudio.exe /r:"$fx\WPF\PresentationFramework.dll" /r:"$fx\WPF\PresentationCore.dll" /r:"$fx\WPF\WindowsBase.dll" /r:System.Xaml.dll windows\Studio.cs windows\Curves.cs windows\Factory.cs windows\Tools.cs windows\Layers.cs windows\Editor.cs windows\Smoke13.cs windows\Workbench.cs windows\CaptureSource.cs windows\Palettes.cs windows\Project.cs windows\Port.cs windows\Bridge.cs windows\Commands.cs /r:System.Web.Extensions.dll /r:System.Windows.Forms.dll
 if ($LASTEXITCODE) {throw 'UI'}
 Copy-Item release_rc_build9\palettes\*, release_rc_build9\SOURCES.md, windows\README.md package
 Copy-Item gallery package -Recurse -Force
+Copy-Item windows\plugin package -Recurse -Force
+Copy-Item windows\manage.py, windows\analyze.py package
+Invoke-WebRequest -Uri 'https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip' -OutFile py.zip
+if ((Get-FileHash py.zip).Hash -ne '4acbed6dd1c744b0376e3b1cf57ce906f9dc9e95e68824584c8099a63025a3c3') {throw 'Python digest'}
+Expand-Archive py.zip package/runtime
+python -m pip install --target package/runtime/analysis --platform win_amd64 --python-version 3.12 --implementation cp --abi cp312 --only-binary=:all: --no-deps --no-compile --require-hashes -r windows/requirements.txt
+if ($LASTEXITCODE) {throw 'Analysis dependencies'}

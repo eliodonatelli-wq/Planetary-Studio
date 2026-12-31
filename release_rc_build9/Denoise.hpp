@@ -1,6 +1,7 @@
 #pragma once
 #include "Stack.hpp"
 #include "DenoiseWeights.hpp"
+#include "Synthetic4Weights.hpp"
 #include <Accelerate/Accelerate.h>
 namespace planetary::finish {
 enum class DenoiseMode {Off, Classical, Neural};
@@ -12,12 +13,18 @@ inline int reflectPixel(int p,int n) {
     while(p<0||p>=n)p=p<0?-p:2*n-p-2;
     return p;
 }
-inline stack::Result neuralDenoiseCore(const stack::Result& r){
+inline stack::Result neuralDenoiseCore(const stack::Result& r,bool detail=false){
     using namespace denoise_weights;
     const int w=r.w,h=r.h,N=w*h,tile=128;
     const int ns[]={3,24,24,24,24,3};
     const float* ws[]={weight0,weight1,weight2,weight3,weight4};
     const float* bs[]={bias0,bias1,bias2,bias3,bias4};
+    static_assert(synthetic4_weights::factor==factor);
+    if(detail){
+        const float* altW[]={synthetic4_weights::weight0,synthetic4_weights::weight1,synthetic4_weights::weight2,synthetic4_weights::weight3,synthetic4_weights::weight4};
+        const float* altB[]={synthetic4_weights::bias0,synthetic4_weights::bias1,synthetic4_weights::bias2,synthetic4_weights::bias3,synthetic4_weights::bias4};
+        std::copy_n(altW,5,ws);std::copy_n(altB,5,bs);
+    }
     std::vector<float> layers(size_t(N)*3), next, cols(tile*216);
     for(size_t i=0;i<layers.size();++i)layers[i]=(r.pixels[i]/65535.f)*factor;
     for(int k=0;k<5;++k){
@@ -51,14 +58,14 @@ inline stack::Result neuralDenoiseCore(const stack::Result& r){
             avg+=layers[3*(size_t(reflectPixel(y+dy,h))*w+reflectPixel(x+dx,w))+c];
         const size_t j=3*(size_t(y)*w+x)+c;
         float z=(r.pixels[j]/65535.f)*factor-(layers[j]-avg/25.f);
-        out.pixels[j]=uint16_t(std::lround(65535.f*std::clamp(std::clamp(z,0.f,1.f)/factor,0.f,1.f)));
+        out.pixels[j]=uint16_t(std::lround(65535.f*std::clamp(z/factor,0.f,1.f)));
     }
     return out;
 }
 inline void requireDenoise(const stack::Result& r){
     if(!allowDenoise(r))throw std::runtime_error("Denoise requires a valid RGB image at least 6 pixels per side.");
 }
-inline stack::Result neuralDenoise(const stack::Result& r)try{
+inline stack::Result neuralDenoise(const stack::Result& r,bool detail=false)try{
     requireDenoise(r);
     // Five radius-one convolutions plus radius-two residual. Mirror only
     // at real image edges and copy each output pixel from exactly one core.
@@ -77,7 +84,7 @@ inline stack::Result neuralDenoise(const stack::Result& r)try{
             for(int i=0;i<tile.w;i++)
                 std::copy_n(r.pixels.data()+3*(row+mirror(x+i-pad,r.w)),3,tile.pixels.data()+3*(j*tile.w+i));
         }
-        auto filtered=neuralDenoiseCore(tile);
+        auto filtered=neuralDenoiseCore(tile,detail);
         for(int j=0;j<h;j++)
             std::copy_n(filtered.pixels.data()+3*((j+pad)*tile.w+pad),3*w,out.pixels.data()+3*((y+j)*r.w+x));
     }
