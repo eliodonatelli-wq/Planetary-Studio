@@ -706,6 +706,9 @@ static void styleSlatePanel(NSPanel *panel) {
     NSSegmentedControl *_dbTool,*_dbMode,*_dbCompare;
     NSSlider *_dbSliders[9];
     NSTextField *_dbValues[9],*_dbInfo;
+    NSMenuItem *_remember09;
+    NSDictionary *_finished09,*_pending09;
+    NSArray *_next09;
     NSUInteger _mcpRender;
     std::weak_ptr<const planetary::stack::Result> _dOwner,_legacyOwner;
     NSString *_dID;
@@ -2881,6 +2884,7 @@ static void styleSlatePanel(NSPanel *panel) {
     }
 }
 -(void)installVideo:(NSURL*)url reader:(std::shared_ptr<FrameReader>)candidate image:(NSImage*)first pixels:(std::shared_ptr<std::vector<uint8_t>>)pixels {
+        if(![self commitImport09:url])return;
         const auto m=candidate->metadata();
         _stillMode=NO;_alignment.enabled=YES;_targetMode.enabled=YES;
         if(lunarSurfaceTrial){lunarSurfaceTrial=false;_surfaceMode=true;_targetMode.selectedSegment=1;}
@@ -2905,6 +2909,7 @@ static void styleSlatePanel(NSPanel *panel) {
         [self analyze:nil];
 }
 -(void)installStill:(NSURL*)url image:(std::shared_ptr<planetary::stack::Result>)pixels {
+    if(![self commitImport09:url])return;
     if(_cancel)*_cancel=true;
     _cancel.reset();_reader.reset();_rank.reset();_damage.reset();_badInfo.stringValue=@"";_rankByIndex.clear();_raw.clear();_busy=false;
     _projectURL=nil;_projectSource=nil;_projectVideoState=nil;_url=url;_useExact=false;_after=true;_stillMode=YES;

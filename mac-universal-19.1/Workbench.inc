@@ -28,6 +28,8 @@
     NSMenu *folders=addMenu(@"MCP Folders");
     _inMenu09=item(folders,@"Allow Input Folder…",@selector(folder09:),@"",self);
     _outMenu09=item(folders,@"Allow Export Folder…",@selector(folder09:),@"",self);
+    _remember09=item(folders,@"Remember Input and Export Folders",@selector(rememberFolders09:),@"",self);
+    [self restoreFolders09];
     item(folders,@"Revoke Both",@selector(clearFolders09:),@"",self);
     [folders addItem:NSMenuItem.separatorItem];
     NSInteger pluginIndex=0;

@@ -1,4 +1,77 @@
+-(NSString*)folderFile09 {
+ return [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Preferences/it.elio.planetarystudio.Batch01.folders.plist"];
+}
+-(NSDictionary*)savedFolders09 {
+ return [NSDictionary dictionaryWithContentsOfFile:[self folderFile09]]?:@{};
+}
+-(NSDictionary*)folderIdentity09:(NSFileHandle*)handle {
+ if(!handle)return nil;
+ struct stat st{},atPath{};
+ NSString *name=safe09::path(handle.fileDescriptor);
+ if(!name||fstat(handle.fileDescriptor,&st)||lstat(name.fileSystemRepresentation,&atPath)||
+    st.st_dev!=atPath.st_dev||st.st_ino!=atPath.st_ino)return nil;
+ NSString *uuid=nil;
+ if(![[NSURL fileURLWithPath:name] getResourceValue:&uuid forKey:NSURLVolumeUUIDStringKey error:nil]||!uuid.length)return nil;
+ return @{@"path":name,@"volume":uuid,@"inode":@(st.st_ino),@"birth":@(st.st_birthtimespec.tv_sec),@"ns":@(st.st_birthtimespec.tv_nsec)};
+}
+-(BOOL)forgetFolders09 {
+ NSString *file=[self folderFile09];
+ NSError *error=nil;
+ if(![NSFileManager.defaultManager removeItemAtPath:file error:&error]&&error.code!=NSFileNoSuchFileError){
+   _info.stringValue=@"Could not remove saved folder permission. Check Preferences.";return NO;
+ }
+ _remember09.state=NSControlStateValueOff;return YES;
+}
+-(void)rememberFolders09:(id)sender {
+ if(_remember09.state==NSControlStateValueOn){[self forgetFolders09];return;}
+ NSMutableDictionary *saved=[NSMutableDictionary dictionary];
+ if(_input09)saved[@"input"]=[self folderIdentity09:_input09];
+ if(_output09)saved[@"export"]=[self folderIdentity09:_output09];
+ if((_input09&&!saved[@"input"])||(_output09&&!saved[@"export"])||![saved writeToFile:[self folderFile09] atomically:YES]){
+   _info.stringValue=@"Cannot remember these folders. Check access and volume identity.";return;
+ }
+ _remember09.state=NSControlStateValueOn;
+}
+-(void)restoreFolders09 {
+ NSDictionary *saved=[NSDictionary dictionaryWithContentsOfFile:[self folderFile09]];
+ if(!saved)return;
+ _remember09.state=NSControlStateValueOff;
+ for(NSString *key in @[@"input",@"export"]){
+   NSDictionary *entry=saved[key];if(![entry isKindOfClass:NSDictionary.class])continue;
+   NSString *name=entry[@"path"];if(![name isKindOfClass:NSString.class]||!name.isAbsolutePath)continue;
+   BOOL out=[key isEqual:@"export"];
+   if([self grant09:[NSURL fileURLWithPath:name] output:out]){
+     if([entry isEqual:[self folderIdentity09:out?_output09:_input09]])continue;
+     if(out)_output09=nil;else _input09=nil;
+   }
+   (out?_outMenu09:_inMenu09).title=[NSString stringWithFormat:@"%@ · unavailable · %@…",out?@"Export":@"Input",name];
+ }
+ _remember09.state=NSControlStateValueOn;
+}
 -(void)clearFolders09:(id)sender {
+ [self releaseFolders09];[self forgetFolders09];
+}
+-(BOOL)commitImport09:(NSURL*)url {
+ NSArray *cap=objc_getAssociatedObject(url,&safe09::tag);
+ BOOL remote=cap&&[_pending09[@"request"] isEqual:@(_openRequest)];
+ if(remote&&(!_mcpTimer||cap[0]!=_input09||![_pending09[@"revision"] isEqual:@(_mcpRender)]||_dbPath||_editingMask||_image.cropMode||_win.attachedSheet)){
+   _mcpLoading=NO;_mcpIO=@"Import failed · session changed";_info.stringValue=_mcpIO;return NO;
+ }
+ _next09=remote?_pending09[@"next"]:nil;_pending09=nil;_finished09=nil;
+ if(remote){
+   _after=true;_gaussianBands=true;_gaussianSharp={.1f,.1f,.1f};
+   _maskFeather.integerValue=16;_maskAngle.integerValue=_limb.integerValue=0;
+   _referenceLook.reset();_referenceIndex=0;[_referencePopup selectItemAtIndex:0];_referenceAmount.integerValue=100;
+   _contrast.integerValue=_fine.integerValue=_medium.integerValue=_temp.integerValue=_tint.integerValue=_sat.integerValue=_vib.integerValue=0;
+   _radius.integerValue=_fineNoise.integerValue=_mediumNoise.integerValue=_coarseNoise.integerValue=_finalAmount.integerValue=_finalMasking.integerValue=_ortonAmount.integerValue=0;
+   _ortonRadius.integerValue=6;_claheAmount.doubleValue=0;_claheScale.doubleValue=12.5;_claheLimit.doubleValue=2;_claheBalance.doubleValue=0;
+   _deconvMix.integerValue=100;_black.doubleValue=0;_mixer={};_curves=planetary::finish::ToneCurve::defaults();
+   for(int k=0;k<3;k++){_bandRadius[k].integerValue=100;_bandCenter[k].integerValue=0;}
+ }
+ return YES;
+}
+-(void)releaseFolders09 {
+ _next09=nil;
  _input09=nil;_output09=nil;
  _inMenu09.title=@"Allow Input Folder…";_outMenu09.title=@"Allow Export Folder…";
 }
@@ -14,6 +87,13 @@
   if(!b||[a hasPrefix:b]||[b hasPrefix:a])return NO;
  }
  NSFileHandle *h=[[NSFileHandle alloc]initWithFileDescriptor:d.take() closeOnDealloc:YES];
+ if(_remember09.state==NSControlStateValueOn){
+   NSDictionary *entry=[self folderIdentity09:h];if(!entry)return NO;
+   NSMutableDictionary *saved=[[self savedFolders09] mutableCopy];
+   saved[out?@"export":@"input"]=entry;
+   if(![saved writeToFile:[self folderFile09] atomically:YES])return NO;
+ }
+ _next09=nil;
  if(out)_output09=h;else _input09=h;
  (out?_outMenu09:_inMenu09).title=[NSString stringWithFormat:@"%@ · %@…",out?@"Export":@"Input",name];
  return YES;
@@ -59,11 +139,31 @@
  if(_busy||_mcpLoading||_stackStop||_autoStop||_editingMask||_image.cropMode||_image.brushColor||_image.pickWhite||_image.pickColor||_selectiveMask||_turnField.currentEditor||_familyTransfer)return @"Finish import, calculation or local edit first";
  if([op isEqual:@"open_path"]){
    struct stat st{};FD file(source(_input09,rel,st));if(file.n<0)return denied;
-   if(_projectURL||_projectSource||(_stackResult&&[self mcpEdited]))return @"Preserve current project or edits. Use local Import after saving.";
-   if((_reader||_stackResult)&&![q[@"replace"] isEqual:@"replace_unedited"])return @"Session occupied. Confirm replace_unedited or use local Import.";
+   id mode=q[@"replace"];
+   BOOL finished=[mode isEqual:@"after_finished"],discard=[mode isEqual:@"discard_current"];
+   if(finished||discard){
+     if(!_stackResult||_dOwner.lock()!=_stackResult||![_dID isEqual:q[@"image_id"]]||
+        ![q[@"revision"] isKindOfClass:NSNumber.class]||CFGetTypeID((__bridge CFTypeRef)q[@"revision"])==CFBooleanGetTypeID()||
+        ![@(_mcpRender) isEqual:q[@"revision"]])return @"Stale image or revision. Read details again.";
+     if(finished&&(![_finished09[@"image_id"] isEqual:_dID]||![_finished09[@"revision"] isEqual:@(_mcpRender)]||
+        ![_finished09[@"receipt"] isEqual:q[@"receipt"]]))return @"Verified finished export required for this image and revision.";
+   }else{
+     if(_projectURL||_projectSource||(_stackResult&&[self mcpEdited]))return @"Preserve current project or edits. Use after_finished or explicitly authorize discard_current.";
+     if((_reader||_stackResult)&&![mode isEqual:@"replace_unedited"])return @"Session occupied. Confirm replace_unedited or use local Import.";
+   }
+   NSArray *remaining=q[@"next_paths"];
+   if(remaining){
+     if(![remaining isKindOfClass:NSArray.class])return denied;
+     for(NSString *p in remaining){struct stat info{};FD check(source(_input09,p,info));if(check.n<0)return denied;}
+   }
+   if(_next09.count&&!discard){
+     if(!finished||remaining||![rel isEqual:_next09.firstObject])return @"Use the next approved path and finished receipt.";
+     remaining=[_next09 subarrayWithRange:NSMakeRange(1,_next09.count-1)];
+   }
    NSString *actual=path(file.n);if(!actual||![actual.pathExtension.lowercaseString isEqual:rel.pathExtension.lowercaseString])return denied;
    NSURL *url=[NSURL fileURLWithPath:actual];
    objc_setAssociatedObject(url,&safe09::tag,@[_input09,rel,identity(st)],OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+   _pending09=@{@"request":@(_openRequest+1),@"revision":@(_mcpRender),@"next":remaining?:@[]};
    if(![self importMediaURL:url])return @"Import failed";
    return safe09::json(@{@"accepted":rel,@"request":@(_openRequest),@"progress":[self mcpState],@"next":@"Poll status. Match OPENED request number. READY, NO_RANK or IMAGE ends import. Import failed preserves the prior session."});
  }
@@ -91,5 +191,7 @@
  char buf[32768];for(size_t off=0;ok&&off<i;off+=sizeof buf){size_t len=std::min(sizeof buf,i-off);ok=pread(out.n,buf,len,off)==len&&!memcmp(buf,(const char*)data.bytes+off,len);}
  int e=ok?renameatx_np(dir.n,tmp.fileSystemRepresentation,dir.n,rel.lastPathComponent.fileSystemRepresentation,RENAME_EXCL):-1;
  if(e){int code=errno;unlinkat(dir.n,tmp.fileSystemRepresentation,0);return ok&&code==EEXIST?@"Destination exists. Choose a new name.":@"Write or verification failed. No replacement allowed.";}
- return safe09::json(@{@"saved":rel,@"kind":q[@"kind"],@"width":w,@"height":h,@"bytes":@(i),@"image_id":_dID,@"revision":@(_mcpRender),@"receipt":NSUUID.UUID.UUIDString});
+ NSString *receipt=NSUUID.UUID.UUIDString;
+ if(!raw)_finished09=@{@"image_id":_dID,@"revision":@(_mcpRender),@"receipt":receipt};
+ return safe09::json(@{@"saved":rel,@"kind":q[@"kind"],@"width":w,@"height":h,@"bytes":@(i),@"image_id":_dID,@"revision":@(_mcpRender),@"receipt":receipt});
 }

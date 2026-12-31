@@ -76,7 +76,8 @@
     close(client);
 }
 -(void)mcpOff {
-    [self clearFolders09:nil];
+    [self releaseFolders09];
+    _finished09=nil;
     _dOwner.reset();_cUndo=nil;_cNote=nil;_dPrev=nil;_dID=nil;
     if(_mcpTimer){[_mcpTimer invalidate];_mcpTimer=nil;close(_mcpSocket);unlink(_mcpPath.fileSystemRepresentation);}
     _mcpButton.label=@"🔴 MCP OFF";
@@ -98,6 +99,7 @@
         if(probe>=0){if(connect(probe,(sockaddr*)&addr,sizeof(addr))<0&&errno==ECONNREFUSED)unlink(addr.sun_path);close(probe);}
     }
     if(bind(fd,(sockaddr*)&addr,sizeof(addr))||listen(fd,4)||fcntl(fd,F_SETFL,O_NONBLOCK)){close(fd);return;}
+    if(!_input09&&!_output09)[self restoreFolders09];
     _mcpSocket=fd;
     _mcpTimer=[NSTimer scheduledTimerWithTimeInterval:.12 target:self selector:@selector(mcpPoll:) userInfo:nil repeats:YES];
     _mcpButton.label=@"🟢 MCP ON";
