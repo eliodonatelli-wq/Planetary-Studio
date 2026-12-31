@@ -335,6 +335,7 @@ API const char* process(int w,int h,uint16_t*in,int*v,const char*lut,uint16_t*ou
     });
 }
 #ifdef _WIN32
+#include "RawAvi.hpp"
 #include <windows.h>
 #include <mfapi.h>
 #include <mfidl.h>
@@ -346,6 +347,7 @@ static void requireMF(HRESULT hr){
 }
 API const char* video(const wchar_t*path,const wchar_t*temp){
     return checked([&]{
+        if(!_wcsicmp(std::filesystem::path(path).extension().c_str(),L".avi")&&rawavi::mono(path,temp))return;
         requireMF(MFStartup(MF_VERSION));
         struct Cleanup{~Cleanup(){MFShutdown();}} cleanup;
         ComPtr<IMFAttributes> attrs;

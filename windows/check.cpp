@@ -4,6 +4,24 @@
 #include "color_tests.hpp"
 int main(){
     colorTests();
+    ser::Metadata m{}; m.width=m.height=96;m.bit_depth=8;m.channels=3;m.color=ser::Color::rgb;
+    quality::Analyzer assess(m);
+    for(int i=0;i<6;i++){
+        std::vector<uint8_t> hard,soft;
+        for(int y=0;y<96;y++)for(int x=0;x<96;x++){
+            double r=hypot(x-48-i%2,y-43);
+            for(int c=0;c<3;c++){
+                hard.push_back(r<30?115+(x*y+i)%32+c*5:0);
+                soft.push_back(uint8_t((125+6*c+(x*y+i)%9)*std::clamp((32-r)/6,0.,1.)*(1-.28*pow(std::min(1.,r/30),2))));
+            }
+        }
+        if(assess(i,hard).flag!=quality::Flag::valid || !damage::broken(m,hard))
+            throw std::runtime_error("Re-evaluate shared hard-edge false positive");
+        if(damage::broken(m,soft)||assess(i,soft).flag!=quality::Flag::valid)throw std::runtime_error("Natural limb rejected");
+        std::fill(soft.begin()+30*96*3,soft.begin()+51*96*3,230);
+        if(!damage::broken(m,soft))throw std::runtime_error("Missed corrupted rows");
+    }
+    std::cout<<"RGB shared false positive 6/6 hard, natural limb passed 6/6, corruption rejected 6/6\n";
     std::vector<uint16_t> in(96*96*3),out(in.size());
     for(int y=0;y<96;y++)for(int x=0;x<96;x++)
         if((x-48)*(x-48)+(y-48)*(y-48)<900)

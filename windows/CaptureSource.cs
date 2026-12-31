@@ -33,7 +33,7 @@ partial class Studio {
             var seq=new Sequence{original=file,path=file,pattern=b,surface=mode};
             try{
                 if(!file.EndsWith(".ser",StringComparison.OrdinalIgnoreCase)){
-                    seq.path=System.IO.Path.GetTempFileName();Check(video(file,seq.path));seq.pattern=0;
+                    seq.path=System.IO.Path.GetTempFileName();Check(video(file,seq.path));if(!file.EndsWith(".avi",StringComparison.OrdinalIgnoreCase))seq.pattern=0;
                 }
                 int[] m=new int[7],meta=new int[2];
                 Check(analyze(seq.path,50,m,null,1,.78f,0,null,mode,seq.pattern,meta));

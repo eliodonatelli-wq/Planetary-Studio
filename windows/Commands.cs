@@ -216,6 +216,17 @@ partial class Studio {
   s.opt[7]=0;s.db[1]=0;s.db[2]=18;s.AddStroke(new List<Point>{new Point(.5,.5)});
   var full=Calculate(f,s,d,0);s.db[9]=0;Assert13(!src.SequenceEqual(full)&&src.SequenceEqual(Calculate(f,s,d,0)),"Dodge and zero Mix");
   s.db[9]=60;UndoStroke(s);Assert13(src.SequenceEqual(Calculate(f,s,d,0)),"Undo stroke");
-  await Task.Delay(1);
+  Forget();await Render(f,new State(),false);
+  Toggle();
+  try{
+   var start=new ProcessStartInfo(Path.Combine(homeDir,@"runtime\python.exe"),"-I -B windows/pipe_test.py"){UseShellExecute=false,CreateNoWindow=true,RedirectStandardError=true,RedirectStandardOutput=true};
+   start.EnvironmentVariables["PS_PIPE_TEST"]="test";
+   using(var child=Process.Start(start)){
+    var task=Task.Run(()=>child.WaitForExit(30000));
+    if(!await task){child.Kill();throw new Exception("IPC timeout");}
+    File.AppendAllText("smoke.log",child.StandardOutput.ReadToEnd()+child.StandardError.ReadToEnd());
+    Assert13(child.ExitCode==0,"Packaged MCP");
+   }
+  }finally{StopServer();}
  }
 }

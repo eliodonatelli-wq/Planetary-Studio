@@ -1,5 +1,5 @@
 """Tiny uncompressed AVI for the Windows Media Foundation smoke test."""
-import struct
+import struct,math
 from pathlib import Path
 
 def chunk(name, data):
@@ -17,8 +17,11 @@ strf=struct.pack('<IiiHH6I',40,w,h,1,24,0,size,0,0,0,0)
 hdrl=group(b'hdrl',chunk(b'avih',avih)+group(b'strl',chunk(b'strh',strh)+chunk(b'strf',strf)))
 movie=index=b''
 for i in range(n):
-    data=bytes(115+(x*y+i)%32+c*5 if (x-48-i%2)**2+(y-43)**2<900 else 0
-               for y in reversed(range(h)) for x in range(w) for c in range(3))
+    # Limb darkening and a six-pixel optical transition. The old hard limb
+    # remains a documented false-positive regression in check.cpp.
+    data=bytes(int((125+6*c+(x*y+i)%9)*min(1,max(0,(32-r)/6))*(1-.28*min(1,r/30)**2))
+               for y in reversed(range(h)) for x in range(w)
+               for r in [math.hypot(x-48-i%2,y-43)] for c in range(3))
     index+=struct.pack('<4sIII',b'00db',16,4+len(movie),size)
     movie+=chunk(b'00db',data)
 Path('video.avi').write_bytes(chunk(b'RIFF',b'AVI '+hdrl+group(b'movi',movie)+chunk(b'idx1',index)))
