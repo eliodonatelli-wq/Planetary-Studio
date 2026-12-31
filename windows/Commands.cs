@@ -155,3 +155,67 @@ partial class Studio {
    await Render(raw,s,true);return Report();
   }finally{busy=false;IsEnabled=true;}
  }
+ void ResetGroup(State s,string group){
+  var d=new State();bool all=group=="all_details",color=group=="all_color";
+  for(int i=0;i<3;i++)if(all||group=="bands"||group==new[]{"fine","medium","coarse"}[i]){
+   s.values[i]=0;for(int j=12+i;j<24;j+=3)s.tools[j]=d.tools[j];}
+  if(all||group=="bands")s.tools[28]=0;
+  if(all||group=="deconvolution"){s.values[3]=s.values[4]=0;s.opt[0]=s.opt[6]=0;s.tools[27]=100;}
+  if(all||group=="denoise"){s.values[5]=s.values[6]=0;s.opt[1]=0;}
+  if(all||group=="mask"){Array.Copy(d.tools,s.tools,6);s.tools[26]=0;}
+  if(all||group=="clahe")Array.Copy(d.tools,29,s.tools,29,4);
+  if(all||group=="final")s.tools[24]=s.tools[25]=0;
+  if(all||group=="orton")Array.Copy(d.tools,33,s.tools,33,2);
+  if(color||group=="global_color"){Array.Clear(s.values,7,4);s.extra[0]=0;}
+  if(color||group=="reference"){s.values[11]=0;s.lut=d.lut;Array.Clear(s.extra,30,15);}
+  if(color||group=="mixer")Array.Clear(s.extra,1,21);
+  if(color||group=="curves")s.curves=d.curves;
+  if(color||group=="selections"){s.layers.Clear();s.active=0;}
+  if(group=="selection"&&s.layers.Count>0)s.layers[s.active]=new Layer();
+  if(color||group=="families"){s.family=null;Array.Copy(d.opt,20,s.opt,20,18);}
+  if(color||group=="last"||group=="levels")Array.Copy(d.opt,8,s.opt,8,3);
+  if(color||group=="last"||group=="tone")Array.Copy(d.opt,11,s.opt,11,4);
+  if(color||group=="last"||group=="finish_color")Array.Copy(d.opt,15,s.opt,15,3);
+ }
+ void Selection19(State s,D q,string op){
+  string act=Str(q,"action"),kind=Str(q,"kind");
+  if(act=="add"){s.layers.Add(new Layer());s.active=s.layers.Count-1;}
+  if(s.layers.Count==0)s.layers.Add(new Layer());
+  if(q.ContainsKey("layer")){int index=(int)Num(q,"layer")-1;Need(index>=0&&index<s.layers.Count,"Invalid layer");s.active=index;}
+  if(act=="remove"){s.layers.RemoveAt(s.active);s.active=Math.Max(0,s.active-1);return;}
+  if(act=="reset")s.layers[s.active]=new Layer();
+  var l=s.layers[s.active];var v=l.v;
+  if(kind!=""&&l.Manual!=(kind=="manual")){l.alpha=null;v[0]=kind=="manual"?1:0;v[2]=0;}
+  if(act=="clear_brush")l.alpha=null;
+  if(op=="selective"){
+   var keys="kind enabled invert luminance_only - - - - hue_range feather min_luma max_luma hue_shift saturation brightness temperature tint".Split(' ');
+   for(int i=1;i<keys.Length;i++)if(q.ContainsKey(keys[i]))v[i]=(float)(Num(q,keys[i])/(i>=13?100:1));
+   Need(v[10]<=v[11],"Invalid luminance range");l.Validate();
+  }
+  if(op=="sample_color"){
+   Need(!l.Manual,"Automatic layer required");int[] dim=new int[2];var a=Calculate(raw,s,dim,1);
+   int x=(int)(Num(q,"x")*dim[0]),y=(int)(Num(q,"y")*dim[1]);Need(x<dim[0]&&y<dim[1],"Outside image");
+   for(int i=0;i<3;i++)v[5+i]=a[(x+dim[0]*y)*3+i];v[4]=1;v[3]=0;
+  }
+  if(op!="brush")return;
+  brushSize=Num(q,"size_px",brushSize);brushOpacity=Num(q,"opacity",brushOpacity);brushSoft=Num(q,"softness",brushSoft);
+  if(act=="settings")return;
+  Need(l.Manual?(act=="paint"||act=="erase"):(act=="subtract"||act=="restore"),"Wrong brush mode");
+  int[] g=Region(s,raw.w,raw.h);double angle=s.opt[7]*Math.PI/180;Point? prev=null;
+  using(var stroke=new Stroke(raw,l))foreach(Point p in Points(q)){
+   double x=(p.X-.5)*rendered.PixelWidth,y=(p.Y-.5)*rendered.PixelHeight;
+   double u=x*Math.Cos(angle)+y*Math.Sin(angle),w=-x*Math.Sin(angle)+y*Math.Cos(angle);
+   var cur=new Point((g[0]+g[2])*.5+(s.tools[10]>0?-u:u),(g[1]+g[3])*.5+(s.tools[11]>0?-w:w));
+   stroke.Line(prev??cur,cur,brushSize,brushSoft,brushOpacity,act=="paint"||act=="restore");prev=cur;
+  }
+ }
+ async Task Verify19(){
+  var f=new Frame(80,60);for(int i=0;i<f.pixels.Length;i++)f.pixels[i]=(ushort)(16000+i%15000);
+  var s=new State();int[] d=new int[2];var src=Calculate(f,s,d,0);
+  s.opt[7]=90;Calculate(f,s,d,0);Assert13(d[0]==60&&d[1]==80,"Rotate 90");
+  s.opt[7]=0;s.db[1]=0;s.db[2]=18;s.AddStroke(new List<Point>{new Point(.5,.5)});
+  var full=Calculate(f,s,d,0);s.db[9]=0;Assert13(!src.SequenceEqual(full)&&src.SequenceEqual(Calculate(f,s,d,0)),"Dodge and zero Mix");
+  s.db[9]=60;UndoStroke(s);Assert13(src.SequenceEqual(Calculate(f,s,d,0)),"Undo stroke");
+  await Task.Delay(1);
+ }
+}

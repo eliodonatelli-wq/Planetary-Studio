@@ -1,5 +1,5 @@
 import sys,os
-sys.path.insert(0,os.path.join(os.path.dirname(__file__),'analysis'))
+sys.path.insert(0,os.path.join(os.path.dirname(__file__),'runtime','analysis'))
 from PIL import Image,ImageFilter
 import numpy as np,base64,json
 from pathlib import Path
