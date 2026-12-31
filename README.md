@@ -2,6 +2,19 @@
 
 Source repository for Elio Donatelli's planetary astrophotography application.
 
+## Download / Downloads
+
+**Choose only your operating system / Scegli soltanto il tuo sistema operativo:**
+
+- **[Mac Universal – 19.6.1 Batch01 (Intel + Apple Silicon)](https://github.com/eliodonatelli-wq/Planetary-Studio/releases/download/mac-universal-19.6.1-batch01/Planetary-Studio-Mac-Universal-19.6.1-Batch01.zip)**
+- **[Windows x64 – 19.6.1 RC1](https://github.com/eliodonatelli-wq/Planetary-Studio/releases/download/windows-19.6.1-rc1/Planetary-Studio-Windows-x64-19.6.1-rc1.zip)**
+
+**Manuali / Guides:** [Italiano](https://github.com/eliodonatelli-wq/Planetary-Studio/releases/download/mac-universal-19.6.1-batch01/Planetary_Studio_19.6.1_IT.pdf) · [English](https://github.com/eliodonatelli-wq/Planetary-Studio/releases/download/mac-universal-19.6.1-batch01/Planetary_Studio_19.6.1_EN.pdf)
+
+**[Filmato di prova SER / Jupiter sample SER](https://github.com/eliodonatelli-wq/Planetary-Studio/releases/download/windows-rc13-a6da45a/Jupiter-Test-ASI224MC-3749-frames.ser)** – 3,749 frames, 1.04 GB, both platforms.
+
+Test builds / Versioni di collaudo: Mac Batch01 is ad hoc signed, not notarized; Windows RC1 is unsigned and awaits physical PC validation. The new Batch01 MCP changes are Mac-only for now. See [release notes](https://github.com/eliodonatelli-wq/Planetary-Studio/releases) for details. The source baseline below describes the historical main branch, not the current downloads.
+
 ## Baseline
 
 macOS release build 9 (22 December 2026), locally approved and installed. It
