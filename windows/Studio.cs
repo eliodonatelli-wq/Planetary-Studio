@@ -209,7 +209,7 @@ partial class Studio : Window {
         if(f!=raw){undo.Clear();projectPath=null;CancelRegion();}
         if(f!=raw||remember)redo.Clear();
         if(f==raw&&remember)undo.Push(current);
-        if(f!=raw)imageID=Id();revision++;raw=f;current=s;result=output;Sync();
+        if(f!=raw)imageID=Id();revision++;raw=f;current=s;result=output;Sync();BrushView();
     }
     void Export(string path){
         if(raw==null)throw new Exception("Open an image first.");

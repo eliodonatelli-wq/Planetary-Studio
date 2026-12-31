@@ -62,7 +62,14 @@ partial class Studio {
  ComboBox subject=Options("Planet","Lunar Surface"),profile=Options("Strong","Detail"),startMode=Options("Manual","Auto A","Auto B");
  Dictionary<int,Slider> tune=new Dictionary<int,Slider>();
  Dictionary<int,Slider> paint=new Dictionary<int,Slider>();
- ComboBox implement=Options("Dodge","Burn","Erase"),protect=Options("Free","Mask","Balanced");
+ ComboBox implement=Options("Dodge","Burn","Eraser"),protect=Options("Free","Luma mask","Balanced"),dbView=Options("Before","After","Mask");
+ void BrushView(){
+  if(raw==null||frameMode||!tools.ContainsKey("Dodge & Burn")||!tools["Dodge & Burn"].IsVisible)return;
+  int mode=dbView.SelectedIndex;
+  if(mode==1){preview.Source=rendered;return;}
+  int[] dims=new int[2];var a=Stage(raw,current,dims,mode==0?1:2);
+  preview.Source=BitmapSource.Create(dims[0],dims[1],96,96,PixelFormats.Rgb48,null,a,dims[0]*6);
+ }
  StackPanel familiesPanel=new StackPanel();
  CheckBox enabledFamilies=new CheckBox{Content="Apply",Foreground=white};
  Slider rotate;
@@ -129,12 +136,18 @@ partial class Studio {
   string[] labels={"Radius","Opacity","Erase opacity","Softness","Min Luma","Max Luma","Blur","Mix","Chroma"};
   for(int i=2;i<=10;i++)brush.Children.Add(Tune(i,labels[i-2],i==2||i==4?1:i==3?.1:0,i==2?750:i==3?12:i==8?60:100,i==3?.1:1,true));
   brush.Children.Add(Row(32,"* *",Do("Undo Stroke",()=>Change19(UndoStroke)),Do("Clear",()=>Change19(s=>s.paths.Clear()))));
+  dbView.SelectedIndex=1;
+  brush.Children.Add(Row(32,"*",Seg(dbView)));
+  brush.Children.Add(Do("Reset Mix",()=>Change19(s=>s.db[9]=60)));
   Register("Dodge & Burn",396,brush);
+  dbView.SelectionChanged+=delegate{BrushView();};
+  tools["Dodge & Burn"].IsVisibleChanged+=delegate{if(!tools["Dodge & Burn"].IsVisible){dbView.SelectedIndex=1;if(raw!=null&&!frameMode)preview.Source=rendered;}};
+
   preview.MouseLeftButtonDown+=delegate(object sender,MouseButtonEventArgs e){
    if(raw==null||frameMode)return;Point p=PhotoPoint(e);
    if(pickWB){pickWB=false;e.Handled=true;Execute(()=>Change19(s=>PickWB(s,p)));return;}
    if(!tools["Dodge & Burn"].IsVisible)return;
-   painting=new List<Point>{p};preview.CaptureMouse();e.Handled=true;};
+   if(dbView.SelectedIndex!=1)return;painting=new List<Point>{p};preview.CaptureMouse();e.Handled=true;};
   preview.MouseMove+=delegate(object sender,MouseEventArgs e){if(painting!=null&&painting.Count<4096)painting.Add(PhotoPoint(e));};
   preview.MouseLeftButtonUp+=delegate{if(painting==null)return;var pts=painting;painting=null;preview.ReleaseMouseCapture();Execute(()=>Change19(s=>s.AddStroke(pts)));};
  }

@@ -58,7 +58,7 @@ partial class Studio {
    if(op=="import"||op=="open_path"){
     if(op=="import"){Need(Str(q,"source")=="picker","Pinned Mac fixtures unavailable");await ImportDialog();}
     else{
-     Need(raw==null||Str(q,"replace")=="replace_unedited"&&undo.Count==0&&projectPath==null&&current.values.All(v=>v==0)&&current.paths.Count==0,"Preserve current edits; use Import");
+     Need(raw==null||Str(q,"replace")=="replace_unedited"&&undo.Count==0&&projectPath==null&&current.values.All(value=>value==0)&&current.paths.Count==0,"Preserve current edits; use Import");
      Need(Supported(path),"Unsupported type");await Import(Allowed(path,false));}
     return Report();
    }
@@ -86,7 +86,7 @@ partial class Studio {
      case "percent":percent.Value=Num(q,"percent");break;
      case "count":Need(Num(q,"count")<=seq.first.valid,"Too many frames");percent.Value=100*Num(q,"count")/seq.first.valid;break;
      case "auto_pick":Need(seq.surface==0&&seq.first.valid>=32,"Need 32 valid planet frames");progress="AUTO_PICK";cancelStack(0);try{int keep=await Task.Run(()=>seq.Rank(true));percent.Value=100.0*keep/seq.first.valid;}finally{progress="";cancelStack(0);}break;
-     case "calculate":Need(Str(q,"intent")=="configured"||startMode.SelectedIndex==0&&current.values.All(v=>v==0)&&current.opt.SequenceEqual(Defaults19())&&current.tools.SequenceEqual(new State().tools)&&current.layers.Count==0&&current.paths.Count==0&&current.extra.All(v=>v==0)&&current.curves.SelectMany(x=>x).SequenceEqual(Defaults().SelectMany(x=>x)),"Raw requires Manual and neutral processing");
+     case "calculate":Need(Str(q,"intent")=="configured"||startMode.SelectedIndex==0&&current.values.All(value=>value==0)&&current.opt.SequenceEqual(Defaults19())&&current.tools.SequenceEqual(new State().tools)&&current.layers.Count==0&&current.paths.Count==0&&current.extra.All(value=>value==0)&&current.curves.SelectMany(x=>x).SequenceEqual(Defaults().SelectMany(x=>x)),"Raw requires Manual and neutral processing");
       progress="STACKING";try{await CalculateStack();if(Str(q,"intent")=="raw_only")Need(result.SequenceEqual(raw.pixels),"Raw mismatch");progress="DONE "+raw.count;}catch{progress="Failed";throw;}break;
      case "save_stack":Need(raw!=seq.first,"No stack");await Output(true);break;
     }
