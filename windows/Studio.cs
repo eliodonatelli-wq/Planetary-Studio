@@ -359,8 +359,8 @@ partial class Studio : Window {
         await Look(0);
         if(current.values[0]!=60||Math.Abs(current.curves[0][3]-.24)>.00001)throw new Exception("Color Only curves");
         strength.Value=100;colorOnly.IsChecked=false;
-        // Aggregate reference on this fixture from the build 10 color pipeline with Apple Accelerate.
-        long[] mac={346300175,334353089,308481143,335531895,321471921,324442910,323125513,290944074,274018907,280630785};
+        // Aggregate reference on this fixture from the 19.6.1 weights and LUT with Apple Accelerate.
+        long[] mac={341535441,328915260,305644505,329723692,317219217,321753880,318579742,290944074,274018907,280630785};
         for(int i=0;i<factory.Length;i++){
             await Look(i);
             Save("recipe.ppwin",false);
@@ -405,7 +405,7 @@ partial class Studio : Window {
             var app=new Application();
             var win=new Studio();win.testing=test;
             if(test)win.ContentRendered+=async delegate{
-                try{await win.Smoke();await win.Verify19();app.Shutdown(0);}
+                try{try{await win.Smoke();}catch(Exception failure){File.AppendAllText("smoke.log",failure.ToString());if(File.Exists("auto.ser"))await win.Verify19();throw;}await win.Verify19();app.Shutdown(0);}
                 catch(Exception e){File.AppendAllText("smoke.log",e.ToString());app.Shutdown(1);}
             };
             return app.Run(win);

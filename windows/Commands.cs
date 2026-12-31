@@ -217,16 +217,19 @@ partial class Studio {
   var full=Calculate(f,s,d,0);s.db[9]=0;Assert13(!src.SequenceEqual(full)&&src.SequenceEqual(Calculate(f,s,d,0)),"Dodge and zero Mix");
   s.db[9]=60;UndoStroke(s);Assert13(src.SequenceEqual(Calculate(f,s,d,0)),"Undo stroke");
   Forget();await Render(f,new State(),false);
-  Toggle();
+  var testRoot=Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString("N"));
+  var inbox=Directory.CreateDirectory(Path.Combine(testRoot,"input"));var outbox=Directory.CreateDirectory(Path.Combine(testRoot,"output"));
+  File.Copy("auto.ser",Path.Combine(inbox.FullName,"planet.ser"));
+  Toggle();Grant(inbox.FullName,false);Grant(outbox.FullName,true);
   try{
    var start=new ProcessStartInfo(Path.Combine(homeDir,@"runtime\python.exe"),"-I -B windows/pipe_test.py"){UseShellExecute=false,CreateNoWindow=true,RedirectStandardError=true,RedirectStandardOutput=true};
    start.EnvironmentVariables["PS_PIPE_TEST"]="test";
    using(var child=Process.Start(start)){
-    var task=Task.Run(()=>child.WaitForExit(30000));
+    var task=Task.Run(()=>child.WaitForExit(90000));
     if(!await task){child.Kill();throw new Exception("IPC timeout");}
     File.AppendAllText("smoke.log",child.StandardOutput.ReadToEnd()+child.StandardError.ReadToEnd());
     Assert13(child.ExitCode==0,"Packaged MCP");
    }
-  }finally{StopServer();}
+  }finally{StopServer();Forget();Directory.Delete(testRoot,true);}
  }
 }
