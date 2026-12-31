@@ -405,7 +405,13 @@ partial class Studio : Window {
             var app=new Application();
             var win=new Studio();win.testing=test;
             if(test)win.ContentRendered+=async delegate{
-                try{try{await win.Smoke();}catch(Exception failure){File.AppendAllText("smoke.log",failure.ToString());if(File.Exists("auto.ser"))await win.Verify19();throw;}await win.Verify19();app.Shutdown(0);}
+                try{
+                    Exception failure=null;
+                    try{await win.Smoke();}
+                    catch(Exception problem){failure=problem;File.AppendAllText("smoke.log",problem.ToString());}
+                    if(failure==null||File.Exists("auto.ser"))await win.Verify19();
+                    if(failure!=null)throw failure;
+                    app.Shutdown(0);}
                 catch(Exception e){File.AppendAllText("smoke.log",e.ToString());app.Shutdown(1);}
             };
             return app.Run(win);
