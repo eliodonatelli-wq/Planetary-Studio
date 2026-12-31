@@ -73,7 +73,7 @@ partial class Studio {
         }
         resetCrop.IsEnabled=current.tools[8]>current.tools[6];
         clearMask.IsEnabled=current.tools[2]>0;applyMask.IsEnabled=ellipse&&rect!=null;
-        finalFinish.Content=current.tools[24]>0||current.tools[33]>0?"Final Finish •":"Final Finish…";
+        finalFinish.Content=current.tools[24]>0||current.tools[33]>0?"Final Touch •":"Final Touch…";
         detail.Content=current.tools[29]>0||current.values.Take(3).Any(v=>v>0)||current.tools.Skip(21).Take(3).Any(v=>v>0)?"Detail Bands •":"Detail Bands…";
         before.Content="Show Before";if(editor!=null)editor.Surface.Visibility=Visibility.Visible;
         stackButton.IsEnabled=seq!=null;saveStack.IsEnabled=raw!=null&&!frameMode;
@@ -222,7 +222,7 @@ partial class Studio {
         foreach(var c in new[]{ApplicationCommands.Cut,ApplicationCommands.Copy,ApplicationCommands.Paste,ApplicationCommands.SelectAll})edit.Items.Add(new MenuItem{Command=c,Foreground=Brushes.Black});
         foreach(int z in new[]{0,2,4}){int k=z;MenuAction(view,z==0?"Fit Image":"Zoom "+z+"×",delegate{Zoom(k);return Task.FromResult(0);},"Ctrl+D"+z);}
         MenuAction(view,"Processing Presets…",()=>ShowPanel("Processing Presets"));
-        MenuAction(view,"Final Finish…",()=>ShowPanel("Final Finish"));return menu;
+        MenuAction(view,"Final Touch…",()=>ShowPanel("Final Touch"));return menu;
     }
     void BuildWorkbench(){
         QualityPanel();Theme();Background=Brushes.Black;FontFamily=new FontFamily("Segoe UI");MinWidth=860;MinHeight=610;
@@ -276,7 +276,7 @@ partial class Studio {
         d.Children.Add(Head("CONTRAST AND WAVELETS"));detail=Btn("Detail Bands…",()=>Float("Detail Bands"));d.Children.Add(Row(28,"* 150",new Border(),detail));
         applyMask=Do("Apply",FinishRegion);clearMask=Do("Clear",()=>ClearRegion(true));d.Children.Add(Head("DETAIL MASK · OPTIONAL"));d.Children.Add(Row(26,"96 60 58",Btn("Mask…",()=>BeginRegion(true)),applyMask,clearMask));
         d.Children.Add(Line("Rotation",control[4],v=>v+"°"));d.Children.Add(Line("Mask Feather",control[5]));d.Children.Add(Line("Limb Protection",control[26],null,104));
-        d.Children.Add(Row(26,"*",Btn("Denoise Lab…",()=>Float("Denoise Lab"))));d.Children.Add(Row(26,"*",finalFinish=Btn("Final Finish…",()=>Float("Final Finish"))));
+        d.Children.Add(Row(26,"*",Btn("Denoise Lab…",()=>Float("Denoise Lab"))));d.Children.Add(Row(26,"*",finalFinish=Btn("Final Touch…",()=>Float("Final Touch"))));
         c.Children.Add(Row(24,"* 103",Head("COLOR REFERENCE"),Btn("Families…",()=>Float("Color Families"))));c.Children.Add(Row(25,"*",reference));c.Children.Add(Line("",sliders[11],null,0));
         c.Children.Add(Head("WHITE BALANCE"));Func<double,string> signed=v=>v.ToString("+0;-0;+0");
         c.Children.Add(Line("Temperature",sliders[7],signed));c.Children.Add(Line("Tint",sliders[8],signed));c.Children.Add(new Border{Height=9});

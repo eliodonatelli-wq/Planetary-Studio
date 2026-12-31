@@ -104,16 +104,16 @@ partial class Studio {
  }
  void AddMCP(Menu menu){
   var m=new MenuItem{Header="MCP"};menu.Items.Add(m);
-  foreach(string key in new[]{"Allow Input Folder…","Allow Export Folder…","Revoke Both","Install / Update","Remove"}){
+  foreach(string key in new[]{"Allow Input Folder…","Allow Export Folder…","Revoke Both","Plugin Status","Install","Update","Remove"}){
    string k=key;MenuAction(m,key,async delegate{
     if(k.StartsWith("Allow")){
      using(var f=new System.Windows.Forms.FolderBrowserDialog()){
       if(f.ShowDialog()!=System.Windows.Forms.DialogResult.OK)return;
       Grant(f.SelectedPath,k.Contains("Export"));}return;}
     if(k=="Revoke Both"){inputDir=outputDir=null;return;}
-    if(MessageBox.Show(this,k+" Planetary Studio MCP in the personal catalog? A backup will be kept. Windows client support is unverified.","Planetary Studio",MessageBoxButton.YesNo)!=MessageBoxResult.Yes)return;
-    var start=new System.Diagnostics.ProcessStartInfo(Path.Combine(homeDir,@"runtime\python.exe"),"-I -B \""+Path.Combine(homeDir,"manage.py")+"\" "+(k=="Remove"?"remove":"install")){UseShellExecute=false,RedirectStandardError=true,RedirectStandardOutput=true,CreateNoWindow=true};
-    using(var p=System.Diagnostics.Process.Start(start)){var err=await p.StandardError.ReadToEndAsync();string msg=p.StandardOutput.ReadToEnd();p.WaitForExit();Need(p.ExitCode==0,err);MessageBox.Show(this,"Local catalog updated. Backup: "+msg);}
+    if(k!="Plugin Status"&&MessageBox.Show(this,k+" Planetary Studio MCP in the personal catalog? A backup will be kept. Windows client support is unverified.","Planetary Studio",MessageBoxButton.YesNo)!=MessageBoxResult.Yes)return;
+    var start=new System.Diagnostics.ProcessStartInfo(Path.Combine(homeDir,@"runtime\python.exe"),"-I -B \""+Path.Combine(homeDir,"manage.py")+"\" "+(k=="Plugin Status"?"status":k.ToLowerInvariant())){UseShellExecute=false,RedirectStandardError=true,RedirectStandardOutput=true,CreateNoWindow=true};
+    using(var p=System.Diagnostics.Process.Start(start)){var err=await p.StandardError.ReadToEndAsync();string msg=p.StandardOutput.ReadToEnd();p.WaitForExit();Need(p.ExitCode==0,err);MessageBox.Show(this,k=="Plugin Status"?msg:"Restart the desktop client and start a new chat. Enable MCP and test ping. Backup: "+msg);}
    });
   }
  }

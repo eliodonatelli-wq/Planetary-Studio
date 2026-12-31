@@ -41,7 +41,7 @@ partial class Studio {
         Assert13(mixer[1].Value==0&&editor.state.extra[1]==0,"Open tools follow Undo");
         await History(false);
         Assert13(mixer[1].Value==15&&editor.state.curves[1].Length==6,"Open tools follow Redo");
-        foreach(string label in new[]{"Processing Presets","Denoise Lab","Final Finish","Detail Bands"}){
+        foreach(string label in new[]{"Processing Presets","Denoise Lab","Final Touch","Detail Bands"}){
             Float(label);await Capture(tools[label],label.Replace(" ","_"));
         }
         Assert13(OwnedWindows.Cast<Window>().Count(w=>w.IsVisible)==7,"Seven independent visible palette windows");
